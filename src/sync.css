@@ -1,0 +1,23 @@
+.sync-panel .settings-buttons{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.sync-panel .settings-buttons>.button{min-height:42px}.sync-peer{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}.sync-peer>span{flex:1;min-width:0;font-size:13px}.sync-peer small{display:block;font-size:11px;color:var(--muted);margin-top:3px}.sync-attention{color:var(--accent);font-weight:650;font-size:12px;line-height:1.6}.sync-panel #sync-status{font-size:12px;color:var(--muted);line-height:1.6;margin:8px 0}.sync-panel #sync-address{display:block;word-break:break-all;color:var(--muted);font-size:11px}.sync-panel textarea{word-break:break-all}.rule-list .rule-item>span{display:block;margin-top:6px}@media(max-width:680px){.sync-panel .settings-buttons>.button{min-height:44px}.sync-panel{padding-bottom:15px}}
+
+.sync-transfer[hidden]{display:none!important}.sync-transfer{display:grid;gap:8px;margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--soft)}.sync-transfer strong{font-size:13px;line-height:1.5}.sync-transfer progress{width:100%;height:10px;accent-color:var(--accent)}.sync-transfer>span{font-size:12px;line-height:1.6;overflow-wrap:anywhere}.sync-transfer small{font-size:11px;line-height:1.6;color:var(--muted)}.sync-transfer>.button{justify-self:start}
+
+.sync-panel .section-line{justify-content:space-between;margin-bottom:8px}
+.sync-mode{font-size:11px;font-weight:650;color:var(--accent);background:var(--soft);border-radius:5px;padding:3px 7px}
+.sync-device{padding:8px 10px;border:1px solid var(--line);border-radius:8px}
+.sync-device strong{display:block;font-size:13px;overflow-wrap:anywhere}
+.sync-panel .sync-device #sync-status{margin:2px 0 0}
+.sync-primary [data-emphasis=primary]{background:var(--accent);color:var(--on);border-color:var(--accent)}
+.sync-panel .sync-primary{margin:8px 0}
+.sync-panel #sync-peers>.small-muted{padding:0 0 8px}
+.sync-panel #sync-peers .sync-peer:last-child{border-bottom:0}
+.sync-panel .sync-attention:empty{display:none}
+.sync-panel .sync-attention{margin:7px 0}
+.sync-panel .settings-fold-content .settings-buttons{margin:0 0 5px}
+.sync-panel #sync-address:empty{display:none}
+.sync-review-count{margin:0 0 9px;color:var(--muted);font-size:12px}
+.sync-preference{padding:10px;margin-bottom:12px;border:1px solid var(--line);border-radius:9px;background:var(--soft)}
+.sync-preference strong{font-size:13px}
+.sync-preference-actions{display:flex;flex-wrap:wrap;gap:6px;margin:7px 0}
+.sync-preference-actions .button{min-height:44px}
+.sync-conflict-row>span{display:block;margin-bottom:4px;font-size:12px;font-weight:650;overflow-wrap:anywhere}

@@ -1,0 +1,108 @@
+const test = require('node:test'), assert = require('node:assert/strict'), C = require('../src/core.js');
+const T = Date.parse('2026-10-24T08:00:00+08:00');
+test('基础链继承允许判例，执行中的基础链不能改写，拒绝循环依赖', () => {
+ let s = C.initial(T), base = s.chains[0], child = s.chains[1]; s = C.apply(s,{type:'edit_chain',...child,chainId:child.id,baseChainId:base.id,confirmNewCycle:true},T);
+ const rule = s.chains[0].rules[0]; assert.ok(C.effectiveRules(s,s.chains[1]).includes(rule));
+ s = C.apply(s,{type:'start_direct',chainId:child.id},T); assert.equal(s.session.inheritedTriggers[0].trigger,base.trigger);
+ assert.throws(()=>C.apply(s,{type:'edit_chain',...base,chainId:base.id,trigger:'改要求',confirmNewCycle:true},T),/不能修改/);
+ s = C.apply(s,{type:'pause',ruleId:rule.id},T+1000); assert.equal(s.chains[0].rules[0].usageCount,1);
+ s = C.apply(s,{type:'fail_focus'},T+2000); assert.throws(()=>C.apply(s,{type:'edit_chain',...s.chains[0],chainId:base.id,baseChainId:child.id,confirmNewCycle:true}),/循环/);
+});
+test('基础链的启动标志实时沿用，预约可独立设置，解除后恢复原标志', () => {
+  let state = C.initial(T);
+  const [base, child, grandchild] = state.chains;
+  const update = (id, values) => {
+    const saved = state.chains.find(c => c.id === id);
+    state = C.apply(state, {type:'edit_chain', ...saved, ...values, chainId:id, confirmNewCycle:true}, T);
+  };
+  update(child.id, {baseChainId:base.id, trigger:'子链原来的标志'});
+  update(grandchild.id, {baseChainId:child.id, auxiliaryFollowMain:false, auxiliaryCondition:'独立预约动作'});
+  update(base.id, {trigger:'摘下眼镜，深呼吸三次'});
+  const get = id => state.chains.find(c => c.id === id);
+  assert.equal(C.launchTrigger(state, get(child.id)), '摘下眼镜，深呼吸三次');
+  assert.equal(C.launchTrigger(state, get(grandchild.id)), '摘下眼镜，深呼吸三次');
+  assert.equal(C.reservationCondition(state, get(grandchild.id)), '独立预约动作');
+  const booking = C.apply(state, {type:'reserve', chainId:child.id}, T);
+  assert.equal(booking.session.auxiliaryCondition, '摘下眼镜，深呼吸三次');
+  assert.equal(booking.session.startTrigger, '摘下眼镜，深呼吸三次');
+  update(child.id, {baseChainId:null});
+  assert.equal(C.launchTrigger(state, get(child.id)), '子链原来的标志');
+  assert.equal(C.launchTrigger(state, get(grandchild.id)), '子链原来的标志');
+});
+test('删除判例不会让较早的同一情形重新启用，其他条件与任务记录保留', () => {
+  let state = C.initial(T);
+  const id = state.chains[0].id;
+  const apply = (type, fields) => { state = C.apply(state, {type,chainId:id,...fields}, T); };
+  apply('add_rule', {behavior:'接水',condition:'口渴时',pause:true});
+  const prior = state.chains[0].rules.at(-1);
+  state.chains[0].rules.push({...prior,id:'older-archive-copy',archived:true});
+  apply('add_rule', {behavior:'接水',condition:'口渴时',pause:true});
+  apply('add_rule', {behavior:'接水',condition:'提醒来访者时',pause:true});
+  const effective = C.currentRules(state.chains[0]).find(rule => rule.behavior === '接水' && rule.condition === '口渴时');
+  const records = state.events;
+  apply('delete_rule', {ruleId:effective.id});
+  assert.equal(state.chains[0].rules.some(rule => rule.behavior === '接水' && rule.condition === '口渴时'), false);
+  assert.ok(C.currentRules(state.chains[0]).some(rule => rule.condition === '提醒来访者时'));
+  assert.deepEqual(state.events, records);
+  apply('add_rule', {behavior:'接一杯水',pause:true});
+  const identical = state.chains[0].rules.at(-1);
+  state.chains[0].rules.push({...identical,id:'same-title-as-condition',condition:'接一杯水'});
+  assert.equal(C.currentRules(state.chains[0]).filter(rule => rule.behavior === '接一杯水').length, 1);
+  apply('delete_rule', {ruleId:'same-title-as-condition'});
+  assert.equal(state.chains[0].rules.some(rule => rule.behavior === '接一杯水'), false);
+});
+test('旧精锐链失败后不再自动继任，候选链的次数与历史类型保留', () => {
+ let s = C.initial(T);
+ const [candidate,elite] = s.chains;
+ Object.assign(candidate,{streak:4,best:4,total:9});
+ elite.successorId=candidate.id;
+ const loaded=C.validateState(s,true);
+ assert.equal(loaded.chains[1].successorId,null);
+ s=C.apply(loaded,{type:'start_direct',chainId:elite.id},T);
+ s=C.apply(s,{type:'fail_focus'},T+1000);
+ assert.equal(s.chains[0].tier,'ordinary');
+ assert.equal(s.chains[0].total,9);
+ assert.equal(s.chains[0].streak,4);
+ assert.equal(s.chains[1].tier,'elite');
+ assert.equal(s.events.find(e=>e.type==='focus_failed').tier,'elite');
+});
+test('新建、编辑和菜单继任都只保留一个精锐，复制精锐不替换原链', () => {
+  let state = C.initial(T);
+  const original = state.chains[1];
+  Object.assign(original, {streak: 3, total: 5, best: 3});
+  const act = (type, fields) => { state = C.apply(state, {type, ...fields}, T); };
+  const check = id => assert.deepEqual(state.chains.filter(c => c.tier === 'elite').map(c => c.id), [id]);
+  act('create_chain', {name: '新精锐', tier: 'elite'});
+  const created = state.chains.at(-1);
+  check(created.id);
+  assert.deepEqual(state.chains[1], {...original, tier: 'ordinary'});
+  act('edit_chain', {...state.chains[1], tier: 'elite', chainId: original.id});
+  check(original.id);
+  act('copy_chain', {chainId: original.id});
+  assert.equal(state.chains.at(-1).tier, 'ordinary');
+  check(original.id);
+  act('create_node', {nodeType: 'group', name: '复习群'});
+  act('import_group_units', {nodeId: state.nodes[0].id, chainIds: [original.id], mode: 'copy'});
+  assert.equal(state.chains.at(-1).tier, 'ordinary');
+  check(original.id);
+  act('promote', {chainId: created.id});
+  check(created.id);
+});
+
+test('兼容有多条精锐链的旧数据，优先保留现用链和较新的设定', () => {
+  const state = C.initial(T);
+  const [old, newer, archived] = state.chains;
+  Object.assign(old, {tier: 'elite', eliteAssignedAt: T + 1000});
+  Object.assign(newer, {eliteAssignedAt: T + 2000});
+  Object.assign(archived, {tier: 'elite', archived: true, eliteAssignedAt: T + 3000});
+  const restored = C.validateState(state);
+  assert.deepEqual(restored.chains.filter(c => c.tier === 'elite').map(c => c.id), [newer.id]);
+  assert.deepEqual(restored.chains.map(c => c.tier), ['ordinary', 'elite', 'ordinary']);
+  assert.equal(state.chains.filter(c => c.tier === 'elite').length, 3);
+});
+test('判例编辑保留引用次数和旧值，停用后不能被用于暂停，恢复后可再次使用', () => {
+ let s=C.initial(T),c=s.chains[0],r=c.rules[0];s=C.apply(s,{type:'edit_rule',chainId:c.id,ruleId:r.id,behavior:'喝水',condition:'仅补充饮水',actionType:'pause'},T);
+ assert.equal(s.events.some(e=>e.type==='rule_edited'),false);s=C.apply(s,{type:'archive_rule',chainId:c.id,ruleId:r.id},T);assert.equal(C.currentRules(s.chains[0]).length,0);
+ s=C.apply(s,{type:'start_direct',chainId:c.id},T);assert.throws(()=>C.apply(s,{type:'pause',ruleId:r.id},T+1000),/判例/);s=C.apply(s,{type:'archive_rule',chainId:c.id,ruleId:r.id,archived:false},T+1000);s=C.apply(s,{type:'pause',ruleId:r.id},T+1000);assert.equal(s.chains[0].rules[0].usageCount,1);
+ C.importBackup(C.exportBackup(s));
+});

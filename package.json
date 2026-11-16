@@ -1,0 +1,10 @@
+{
+  "name": "lianxu-local",
+  "version": "2.9.5",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/*.test.cjs",
+    "dev": "node tools/serve.cjs",
+    "build": "python tools/build.py"
+  }
+}
