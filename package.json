@@ -1,10 +1,12 @@
 {
   "name": "lianxu-local",
-  "version": "2.9.5",
+  "version": "2.10.0",
   "private": true,
   "scripts": {
     "test": "node --test tests/*.test.cjs",
     "dev": "node tools/serve.cjs",
     "build": "python tools/build.py"
-  }
+  },
+  "license": "MIT",
+  "description": "链序：基于 CTDP 与 RSIP 自控方法的离线专注与国策管理应用"
 }

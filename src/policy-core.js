@@ -161,6 +161,28 @@
   function recordGroupFailure(s,n,now,batchId,lookup=new Map(s.policies.map(p=>[p.id,p]))){
     let id=n.groupId;const seen=new Set();while(id&&!seen.has(id)){seen.add(id);const g=lookup.get(id);if(!g)break;if(!Array.isArray(g.groupFailures))g.groupFailures=[];const key=n.originId||n.id,old=g.groupFailures.find(f=>f.originId===key);if(old)Object.assign(old,{at:now,batchId,nodeId:n.id});else g.groupFailures.push({originId:key,nodeId:n.id,at:now,batchId});id=g.groupId;}
   }
+  // Where each library entry would land when restored "to its original place":
+  // relations inside the restored batch are kept, relations to nodes still on
+  // the tree are reconnected (by id, then by originId), and anything that no
+  // longer exists or would break the same-group rule falls back to the root.
+  function originalPlacement(s,entries,mapping){
+    const oldParentOf=e=>e.originalParentId===undefined?e.node.parentId:e.originalParentId,oldGroupOf=e=>e.originalGroupId===undefined?e.node.groupId:e.originalGroupId;
+    const live=(id,originId,group)=>s.policies.find(n=>n.id===id&&(!group||n.kind==='group'))||(originId?s.policies.find(n=>n.originId===originId&&(!group||n.kind==='group')):null);
+    const groups=new Map();
+    entries.forEach(e=>{const old=oldGroupOf(e);groups.set(e.id,!old?null:mapping.has(old)?mapping.get(old):(live(old,e.originalGroupOriginId,true)||{}).id||null);});
+    const groupOfNew=new Map(entries.map(e=>[mapping.get(e.node.id),groups.get(e.id)]));
+    const fits=(id,group)=>{if(!id)return false;if(groupOfNew.has(id))return (groupOfNew.get(id)||null)===(group||null);const p=s.policies.find(n=>n.id===id);return !!p&&(p.groupId||null)===(group||null);};
+    const resolve=(id,originId)=>!id?null:mapping.has(id)?mapping.get(id):(live(id,originId)||{}).id||null;
+    const result=new Map();
+    entries.forEach(e=>{
+      const group=groups.get(e.id),oldParent=oldParentOf(e);let parent=resolve(oldParent,e.originalParentOriginId);
+      if(parent&&parent===group)parent=null;if(parent&&!fits(parent,group))parent=null;
+      const extra=[...new Set((e.originalAdditionalParentIds||e.node.additionalParentIds||[]).map(id=>resolve(id)).filter(id=>id&&id!==parent&&id!==group&&fits(id,group)))];
+      let layoutParent=parent?null:resolve(e.node.layoutParentId);if(layoutParent&&!fits(layoutParent,group))layoutParent=null;
+      result.set(e.id,{parent,group,extra,layoutParent,lostParent:!!oldParent&&!parent,lostGroup:!!oldGroupOf(e)&&!group});
+    });
+    return result;
+  }
   function libraryBranch(s,entryId){
     const entries=s.policyLibrary.filter(e=>!e.deletedAt),root=entries.find(e=>e.id===entryId);if(!root)return[];const result=[root],seen=new Set([root.id]);
     const related=(e,id)=>!id?null:entries.find(p=>p.id!==e.id&&p.node.id===id&&p.batchId===e.batchId)||entries.find(p=>p.id!==e.id&&p.node.id===id);
@@ -337,6 +359,119 @@
     while(queue.length){const id=queue.shift();if(seen.has(id))continue;seen.add(id);const p=node(s,id);if(p.kind==='policy')need(p.status==='active','请先点亮前置国策：'+p.title);queue.push(...parentIds(p));if(p.groupId)queue.push(p.groupId);}
     need(s.policySettings.mode !== 'strict' || s.policySettings.lastActivatedDay !== day(now), '严格模式今天已经点亮过一个国策；草稿仍可自由编辑');
   }
+  // ---- Drag-and-drop placement (2.9.7) ----
+  // A drop follows the same rules as the editor: parents stay in the same
+  // group, nothing can move into itself or its own branch, a lit policy only
+  // sits under lit prerequisites, and a move may not push a lit group past its
+  // tolerance. Modes: child (under a card), into (into a group), before/after
+  // (beside a card, same level), root (outermost level).
+  const DROP_MODES = ['child', 'into', 'before', 'after', 'root'];
+  const placementKey = n => [n.parentId || '', n.layoutParentId || '', n.groupId || ''].join('|');
+  function movingSubtree(s, n) {
+    // The card plus the cards drawn under it inside its current group.
+    const group = n.groupId || null, result = [], seen = new Set(), queue = [n.id];
+    while (queue.length) {
+      const id = queue.shift();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const item = s.policies.find(p => p.id === id);
+      if (!item) continue;
+      result.push(item);
+      s.policies.filter(p => (p.groupId || null) === group && (p.parentId === id || p.layoutParentId === id)).forEach(p => queue.push(p.id));
+    }
+    return result;
+  }
+  function litPrerequisites(s, n) {
+    if (!['active', 'frozen'].includes(n.status)) return;
+    const seen = new Set([n.id]), queue = [...parentIds(n), n.groupId].filter(Boolean);
+    while (queue.length) {
+      const id = queue.shift();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const p = s.policies.find(x => x.id === id);
+      if (!p) continue;
+      if (p.kind === 'policy') need(['active', 'frozen'].includes(p.status), '已点亮的国策只能放在已点亮的前置下：「' + p.title + '」还没点亮');
+      queue.push(...parentIds(p));
+      if (p.groupId) queue.push(p.groupId);
+    }
+  }
+  function structureCheck(s) {
+    const byId = new Map(s.policies.map(n => [n.id, n]));
+    s.policies.forEach(n => {
+      if (n.groupId) need((byId.get(n.groupId) || {}).kind === 'group', '所属国策组不存在');
+      if (n.parentId) { const p = byId.get(n.parentId); need(p && (p.groupId || null) === (n.groupId || null), '前置国策需要在同一个组内'); }
+      let g = n.groupId; const seen = new Set();
+      while (g && !seen.has(g)) { seen.add(g); need(n.parentId !== g, '组内国策不能把所属组设为前置'); g = (byId.get(g) || {}).groupId; }
+    });
+    const visiting = new Set(), finished = new Set();
+    const walk = id => {
+      if (finished.has(id)) return;
+      need(!visiting.has(id), '不能放进自己或自己的下级里');
+      visiting.add(id);
+      const n = byId.get(id);
+      if (n) { parentIds(n).forEach(walk); if (n.layoutParentId) walk(n.layoutParentId); if (n.groupId) walk(n.groupId); }
+      visiting.delete(id); finished.add(id);
+    };
+    s.policies.forEach(n => walk(n.id));
+  }
+  function planDrop(s, a) {
+    need(DROP_MODES.includes(a.mode), '拖放位置无效');
+    const n = node(s, a.id), target = a.mode === 'root' ? null : node(s, a.targetId);
+    const blocked = new Set(descendants(s, n.id));
+    movingSubtree(s, n).forEach(p => blocked.add(p.id));
+    if (target) need(!blocked.has(target.id), target.id === n.id ? '不能放到自己身上' : '不能放进自己的下级里');
+    const mode = a.mode === 'child' && target.kind === 'group' ? 'into' : a.mode;
+    let groupId = null, parentId = null, layoutParentId = null;
+    if (mode === 'child') { groupId = target.groupId || null; parentId = target.id; }
+    else if (mode === 'into') groupId = target.id;
+    else if (mode === 'before' || mode === 'after') {
+      groupId = target.groupId || null; parentId = target.parentId || null;
+      layoutParentId = parentId ? null : target.layoutParentId || null;
+    }
+    need(!groupId || !blocked.has(groupId), '不能放进自己或自己下级的组里');
+    need(!parentId || !blocked.has(parentId), '不能放进自己的下级里');
+    need(!layoutParentId || !blocked.has(layoutParentId), '不能排到自己的下级下面');
+    if (!['before', 'after'].includes(mode)) need(placementKey({ parentId, layoutParentId, groupId }) !== placementKey(n), mode === 'root' ? '已经在最外层' : '已经在这里了');
+    const beforeKey = placementKey(n), beforePeers = peers(s, n).map(p => p.id).join();
+    const healthy = s.policies.filter(g => g.kind === 'group' && g.status === 'active' && groupHealth(s, g).valid);
+    if ((n.groupId || null) !== groupId) movingSubtree(s, n).forEach(p => { p.groupId = groupId; p.layoutClusterId = null; });
+    n.parentId = parentId; n.layoutParentId = layoutParentId; n.relation = 'branch';
+    // Relations that would now cross a group boundary are released.
+    const byId = new Map(s.policies.map(p => [p.id, p])), chain = new Set();
+    for (let g = groupId; g && !chain.has(g); g = (byId.get(g) || {}).groupId) chain.add(g);
+    s.policies.forEach(p => {
+      if (p.parentId) { const q = byId.get(p.parentId); if (!q || (q.groupId || null) !== (p.groupId || null)) p.parentId = null; }
+      if (p.layoutParentId) { const q = byId.get(p.layoutParentId); if (!q || p.parentId || (q.groupId || null) !== (p.groupId || null)) p.layoutParentId = null; }
+      p.additionalParentIds = (p.additionalParentIds || []).filter(id => {
+        const q = byId.get(id);
+        if (!q || id === p.id || id === p.parentId || id === p.groupId) return false;
+        if (p.id === n.id && (blocked.has(id) || chain.has(id))) return false;
+        return p.kind === 'group' || (q.groupId || null) === (p.groupId || null);
+      });
+    });
+    const list = s.policies.filter(p => p.id !== n.id && (p.parentId || p.layoutParentId || null) === (n.parentId || n.layoutParentId || null) && (p.groupId || null) === (n.groupId || null)).sort((x, y) => x.order - y.order);
+    let index = list.length;
+    if (mode === 'before' || mode === 'after') { const i = list.findIndex(p => p.id === target.id); if (i >= 0) index = i + (mode === 'after' ? 1 : 0); }
+    list.splice(index, 0, n); list.forEach((p, i) => { p.order = i; });
+    need(placementKey(n) !== beforeKey || peers(s, n).map(p => p.id).join() !== beforePeers, '位置没有变化');
+    litPrerequisites(s, n);
+    structureCheck(s);
+    healthy.forEach(g => { if (s.policies.includes(g)) need(groupHealth(s, g).valid, '放进去会让「' + g.title + '」超出容错并熄灭，已阻止'); });
+    return { mode, groupId, parentId };
+  }
+  // Dry runs on shallow copies: planDrop only reassigns top-level fields.
+  const dropCopy = s => ({ policies: s.policies.map(n => Object.assign({}, n, { additionalParentIds: (n.additionalParentIds || []).slice() })) });
+  function dropCheck(s, a) {
+    try { planDrop(dropCopy(s), a); return ''; } catch (error) { return error.message; }
+  }
+  function dropPreview(s, a, heights = {}) {
+    // Where every card and group frame would stand after this drop, so the
+    // canvas can make room before the finger is lifted. Null if not allowed.
+    try {
+      const t = dropCopy(s); planDrop(t, a); reconcileLayoutLinks(t);
+      return layout(Object.assign({}, s, { policies: t.policies }), 'down', heights);
+    } catch (_) { return null; }
+  }
   function apply(s, a, now = Date.now()) {
     ensure(s); refreshRuntime(s,now);let n;
     switch (a.type) {
@@ -367,6 +502,7 @@
       }
       case 'policy_move': (a.positions || []).forEach(p => { const item = node(s, p.id); item.x = p.x; item.y = p.y; }); break;
       case 'policy_reparent': {n=node(s,a.id);assertParent(s,n.id,a.parentId||null);const p=a.parentId?node(s,a.parentId):null;if(p&&p.kind==='group'&&a.relation==='member'){assertGroup(s,n.id,p.id);n.groupId=p.id;n.parentId=null;}else n.parentId=p&&p.id===n.groupId?null:a.parentId||null;n.layoutParentId=null;n.relation='branch';n.order=Math.max(-1,...peers(s,n).filter(p=>p.id!==n.id).map(p=>p.order))+1;break;}
+      case 'policy_drop': n = node(s, a.id); planDrop(s, a); n.updatedAt = now; break;
       case 'policy_reorder': {n=node(s,a.id);need(a.direction===-1||a.direction===1,'左右顺序方向无效');const list=peers(s,n),i=list.findIndex(p=>p.id===n.id),j=i+a.direction;need(j>=0&&j<list.length,'已经在这一侧的最边上');[list[i],list[j]]=[list[j],list[i]];list.forEach((p,index)=>p.order=index);break;}
       case 'policy_delete':
       case 'policy_delete_drafts': {
@@ -407,12 +543,14 @@
         const old=s.policyLibrary.find(e=>e.id===a.entryId&&!e.deletedAt);need(old,'这条国策库记录已不存在');const entries=a.branch?libraryBranch(s,old.id):[old],selected=new Set(entries.map(e=>e.id));
         if(a.parentId)node(s,a.parentId);if(a.groupId)need(node(s,a.groupId).kind==='group','请选择仍在树中的国策组');
         const mapping=new Map(entries.map(e=>[e.node.id,s.policies.some(n=>n.id===e.node.id)?uid():e.node.id]));
-        const target=id=>!id?null:mapping.get(id)||(s.policies.find(n=>n.id===id)||{}).id||null;
+        const target=id=>!id?null:mapping.get(id)||(s.policies.find(n=>n.id===id)||{}).id||null,original=a.original===true?originalPlacement(s,entries,mapping):null;
         entries.forEach(e=>{const oldParent=e.originalParentId===undefined?e.node.parentId:e.originalParentId,oldGroup=e.originalGroupId===undefined?e.node.groupId:e.originalGroupId;
-          const internalGroup=a.keepGroups===true&&mapping.has(oldGroup),group=internalGroup?mapping.get(oldGroup):a.groupId||null,parent=a.keepHierarchy===true&&mapping.has(oldParent)?mapping.get(oldParent):internalGroup?null:a.parentId||null;
-          const restored=make(Object.assign(editable(e.node),{id:mapping.get(e.node.id),originId:e.node.originId,parentId:parent,layoutParentId:!parent&&a.keepReferences===true?target(e.node.layoutParentId):null,additionalParentIds:a.keepHierarchy===true?(e.originalAdditionalParentIds||e.node.additionalParentIds||[]).filter(id=>mapping.has(id)).map(id=>mapping.get(id)):[],groupId:group,relation:'branch'}),now);restored.totalDays=maintenance(e.node,e.archivedAt).total;restored.maintenanceBase=restored.totalDays;restored.maintenanceBaseLastDay=e.node.lastDoneDay||'';restored.maxReinforcement=e.node.maxReinforcement;restored.failureCount=e.node.failureCount||0;restored.versions=[{at:now,data:editable(e.node)},...clone(e.node.versions||[])].slice(0,20);s.policies.push(restored);});
-        entries.forEach(e=>{(e.links||[]).forEach(l=>{const link=clone(l);link.nodeId=target(l.nodeId);if(link.nodeId&&!s.policyLinks.some(p=>p.id===link.id))s.policyLinks.push(link);});if(a.keepReferences===true)(e.associations||[]).forEach(l=>{const from=target(l.from),to=target(l.to);if(from&&to&&from!==to&&!s.policyAssociations.some(p=>p.from===from&&p.to===to||p.from===to&&p.to===from))s.policyAssociations.push({...clone(l),id:uid(),from,to});});});
-        s.policyLibrary=s.policyLibrary.filter(e=>!selected.has(e.id));entry(s,'restored',s.policies.find(n=>n.id===mapping.get(old.node.id)),now,{affected:entries.map(e=>mapping.get(e.node.id)),reason:a.keepHierarchy===true?'恢复候选；保留所选节点内部父子关系，位置另选':'恢复候选；拆开原父子关系，位置另选'});break;
+          let place;if(original){const o=original.get(e.id);place={parentId:o.parent,layoutParentId:o.layoutParent,additionalParentIds:o.extra,groupId:o.group};}
+          else{const internalGroup=a.keepGroups===true&&mapping.has(oldGroup),group=internalGroup?mapping.get(oldGroup):a.groupId||null,parent=a.keepHierarchy===true&&mapping.has(oldParent)?mapping.get(oldParent):internalGroup?null:a.parentId||null;
+            place={parentId:parent,layoutParentId:!parent&&a.keepReferences===true?target(e.node.layoutParentId):null,additionalParentIds:a.keepHierarchy===true?(e.originalAdditionalParentIds||e.node.additionalParentIds||[]).filter(id=>mapping.has(id)).map(id=>mapping.get(id)):[],groupId:group};}
+          const restored=make(Object.assign(editable(e.node),{id:mapping.get(e.node.id),originId:e.node.originId},place,{relation:'branch'}),now);restored.totalDays=maintenance(e.node,e.archivedAt).total;restored.maintenanceBase=restored.totalDays;restored.maintenanceBaseLastDay=e.node.lastDoneDay||'';restored.maxReinforcement=e.node.maxReinforcement;restored.failureCount=e.node.failureCount||0;restored.versions=[{at:now,data:editable(e.node)},...clone(e.node.versions||[])].slice(0,20);s.policies.push(restored);});
+        entries.forEach(e=>{(e.links||[]).forEach(l=>{const link=clone(l);link.nodeId=target(l.nodeId);if(link.nodeId&&!s.policyLinks.some(p=>p.id===link.id))s.policyLinks.push(link);});if(a.keepReferences===true||original)(e.associations||[]).forEach(l=>{const from=target(l.from),to=target(l.to);if(from&&to&&from!==to&&!s.policyAssociations.some(p=>p.from===from&&p.to===to||p.from===to&&p.to===from))s.policyAssociations.push({...clone(l),id:uid(),from,to});});});
+        s.policyLibrary=s.policyLibrary.filter(e=>!selected.has(e.id));entry(s,'restored',s.policies.find(n=>n.id===mapping.get(old.node.id)),now,{affected:entries.map(e=>mapping.get(e.node.id)),reason:original?'恢复候选；回到归档前的位置与关系':a.keepHierarchy===true?'恢复候选；保留所选节点内部父子关系，位置另选':'恢复候选；拆开原父子关系，位置另选'});break;
       }
       case 'policy_delete_library': {const entries=a.branch?libraryBranch(s,a.entryId):s.policyLibrary.filter(e=>e.id===a.entryId);need(entries.length,'这条国策库记录已不存在');const ids=new Set(entries.map(e=>e.id));s.policyLibrary=s.policyLibrary.filter(e=>!ids.has(e.id));break;}
       case 'policy_icon_import': {
@@ -518,5 +656,5 @@
     const active = s.policies.filter(n => n.kind === 'policy' && ['active', 'frozen'].includes(n.status)), recent = s.policyEvents.filter(e => now - e.at <= 14 * DAY), passes = new Set(recent.filter(e => ['executed', 'activated'].includes(e.type)).map(e => e.originId + ':' + e.day)).size, failures = recent.filter(e => ['violated','archived'].includes(e.type)).length;
     return { active: active.length, passive: active.filter(n => n.passive).length, strengthened: active.filter(n => n.reinforcement > 0).length, passes, failures, successRate: passes + failures ? Math.round(100 * passes / (passes + failures)) : null, frozen: active.filter(n => n.status === 'frozen').length, reviews: active.filter(n => n.status === 'frozen' && n.freeze.until <= now).length, library: s.policyLibrary.filter(e=>!e.deletedAt).length, runs: s.policyRuns.length };
   }
-  return { QUALITIES, EDIT_FIELDS, imageDefaults, imageFrame, cardWidth, cardMinHeight, maintenance, maintenanceRecords, refreshRuntime, groupOwner, groupMembers, libraryBranch, peers, parentIds, parentChoices, layoutParentChoices, extraParentChoices, ensure, validate, apply, make, node, children, descendants, assertParent, editable, editorSnapshot, getColor, visible, layout, isTopGroup, groupHealth, insights, mediaIds, onEvent, day, uid, clone, activationAllowed };
+  return { QUALITIES, EDIT_FIELDS, imageDefaults, imageFrame, cardWidth, cardMinHeight, maintenance, maintenanceRecords, refreshRuntime, groupOwner, groupMembers, libraryBranch, originalPlacement, peers, parentIds, parentChoices, layoutParentChoices, extraParentChoices, ensure, validate, apply, make, node, children, descendants, assertParent, editable, editorSnapshot, getColor, visible, layout, isTopGroup, groupHealth, insights, mediaIds, onEvent, day, uid, clone, activationAllowed, dropCheck, dropPreview };
 });

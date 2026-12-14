@@ -125,3 +125,109 @@
  .p-maintenance-record{display:grid;gap:6px}.policy-tabs>.p-button{padding-left:9px;padding-right:9px}.p-editor-state .p-button{max-width:132px}
 }
 @media(prefers-reduced-motion:reduce){.p-node.is-lit{transition:none}.p-node.is-lit::before{animation:none;opacity:.5}.p-details>summary::after{transition:none}}
+
+/* 国策库：按归档分支展示的可读列表（替代原缩放画布）。 */
+.p-arc-page{display:flex;flex-direction:column;gap:12px;min-height:0;height:100%;overflow:auto;padding:2px 2px 24px;max-width:860px;width:100%;margin:0 auto;-webkit-overflow-scrolling:touch}
+.p-arc-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.p-arc-head h2{margin:0;font-size:20px;line-height:1.3;font-weight:700;color:var(--text)}
+.p-arc-head>div>span{display:block;margin-top:3px;font-size:12px;color:var(--muted)}
+.p-arc-search{flex:1 1 220px;max-width:320px}
+.p-arc-search input{box-sizing:border-box;width:100%;min-height:42px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--text);font:inherit;font-size:14px}
+.p-arc-search input:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+.p-arc-hint{margin:-2px 0 0;font-size:12px;line-height:1.6;color:var(--muted)}
+.p-arc-list{display:flex;flex-direction:column;gap:14px}
+.p-arc-branch{border:1px solid var(--line);border-radius:14px;background:var(--surface);overflow:hidden}
+.p-arc-branch[hidden]{display:none}
+.p-arc-branch-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:9px 14px;border-bottom:1px solid var(--line);font-size:12px;line-height:1.5;color:var(--muted)}
+.p-arc-branch-head>span:first-child{color:var(--text);font-weight:600}
+.p-arc-place{margin-left:auto;overflow-wrap:anywhere}
+.p-arc-tree,.p-arc-children{list-style:none;margin:0;padding:0}
+.p-arc-tree{padding:6px 8px 8px}
+.p-arc-children{position:relative;margin-left:18px;padding-left:12px;border-left:1.5px solid var(--line)}
+.p-arc-item{position:relative;margin-top:4px}
+.p-arc-children>.p-arc-item::before{content:'';position:absolute;left:-12px;top:24px;width:10px;border-top:1.5px solid var(--line)}
+.p-arc-card{display:flex;flex-direction:column;gap:5px;width:100%;box-sizing:border-box;padding:10px 12px 10px 14px;border:0;border-left:4px solid var(--node-color,var(--accent));border-radius:10px;background:transparent;color:var(--text);font:inherit;text-align:left;cursor:pointer}
+.p-arc-card:hover{background:var(--bg)}
+.p-arc-card:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.p-arc-item.open>.p-arc-card{background:var(--soft)}
+.p-arc-title{display:flex;align-items:baseline;gap:8px;min-width:0}
+.p-arc-title strong{font-size:16px;line-height:1.4;font-weight:700;overflow-wrap:anywhere}
+.p-arc-title small{flex:none;font-size:11px;color:var(--muted)}
+.p-arc-rule{font-size:13px;line-height:1.6;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.p-arc-item.open>.p-arc-card .p-arc-rule{display:block;-webkit-line-clamp:unset;color:var(--text)}
+.p-arc-meta{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11px;line-height:1.5;color:var(--muted)}
+.p-arc-more{padding:4px 12px 10px 18px}
+.p-arc-more[hidden]{display:none}
+.p-arc-more dl{margin:0 0 10px}
+.p-arc-more dl>div{display:grid;grid-template-columns:5em minmax(0,1fr);gap:10px;padding:6px 0;border-bottom:1px dashed var(--line)}
+.p-arc-more dt{font-size:12px;color:var(--muted)}
+.p-arc-more dd{margin:0;font-size:13px;line-height:1.55;color:var(--text);overflow-wrap:anywhere;white-space:pre-wrap}
+.p-arc-actions{display:flex;gap:8px;flex-wrap:wrap}
+.p-arc-actions>.p-button{min-height:40px;padding:7px 16px}
+.p-arc-empty,.p-arc-none{padding:40px 20px;text-align:center;font-size:13px;line-height:1.8;color:var(--muted)}
+.p-arc-none[hidden]{display:none}
+@media(max-width:680px){
+  .p-arc-head h2{font-size:18px}.p-arc-search{max-width:none;flex-basis:100%}
+  .p-arc-branch-head{padding:8px 12px}.p-arc-place{margin-left:0;flex-basis:100%}
+  .p-arc-tree{padding:4px 4px 6px}.p-arc-children{margin-left:12px;padding-left:9px}.p-arc-children>.p-arc-item::before{left:-9px;width:7px}
+  .p-arc-card{padding:10px 10px 10px 12px}.p-arc-actions>.p-button{min-height:44px;flex:1}
+}
+.p-restore-note{margin:2px 0 10px;padding:9px 11px;border:1px solid var(--line);border-radius:9px;font-size:13px;line-height:1.6;color:var(--text)}
+.p-restore-note[hidden],.p-restore-custom[hidden],.branch-restore-options[hidden]{display:none}
+/* 2.9.7 长按拖动国策：拿起、对齐线、停留放入 */
+.p-stage.is-dragging{cursor:grabbing}
+.p-stage.is-dragging .p-nodes .p-node{transition:opacity .25s ease,filter .25s ease,box-shadow .22s ease,transform .44s cubic-bezier(.22,1.16,.36,1)}
+.p-node.drag-source{opacity:.22;filter:grayscale(.6);transition:opacity .25s ease,filter .25s ease,transform .44s cubic-bezier(.22,1.16,.36,1)}
+.p-node.drag-carried{opacity:.4}
+.p-stage .p-node.p-drag-ghost{position:absolute;left:0;top:0;margin:0;z-index:40;pointer-events:none;opacity:.88;transition:opacity .2s ease;box-shadow:0 22px 44px rgba(12,20,16,.30),0 0 0 3px var(--accent);animation:p-lift .32s ease-out both;will-change:transform}
+.p-stage .p-node.p-drag-ghost.over-slot{opacity:.42}
+.p-stage .p-node.p-drag-ghost.is-settling{box-shadow:0 2px 6px rgba(12,20,16,.12),0 0 0 2px var(--accent);animation:none}
+@keyframes p-lift{from{box-shadow:0 2px 6px rgba(12,20,16,.12),0 0 0 0 var(--accent)}to{box-shadow:0 22px 44px rgba(12,20,16,.30),0 0 0 3px var(--accent)}}
+.p-drag-ghost::before{display:none!important}
+.p-node.drop-pending{box-shadow:0 0 0 3px var(--surface),0 0 0 6px var(--accent)}
+.p-node.drop-armed{box-shadow:0 0 0 3px var(--surface),0 0 0 7px var(--accent),0 0 26px var(--accent)}
+.p-node.drop-invalid{box-shadow:0 0 0 3px var(--surface),0 0 0 6px var(--danger)}
+.p-node.p-group-caption.drop-pending,.p-node.p-group-caption.drop-armed{box-shadow:none}
+.p-group-frame{transition:border-color .16s ease,background-color .16s ease,box-shadow .16s ease}
+.p-stage.is-dragging .p-group-frame{transition:border-color .2s ease,background-color .2s ease,box-shadow .2s ease,left .44s cubic-bezier(.22,1,.36,1),top .44s cubic-bezier(.22,1,.36,1),width .44s cubic-bezier(.22,1,.36,1),height .44s cubic-bezier(.22,1,.36,1)}
+.p-edges{transition:opacity .3s ease}
+.p-world.is-anchoring{transition:transform .44s cubic-bezier(.22,1.16,.36,1)}
+.p-stage .p-minimap,.p-stage .p-zoom{transition:opacity .16s ease}
+.p-stage.is-dragging .p-minimap,.p-stage.is-dragging .p-zoom{opacity:0;pointer-events:none}
+.p-stage.is-previewing .p-edges{opacity:.12}
+.p-node.drag-source.is-landing{opacity:.8;filter:none;border-style:dashed;outline:2.5px dashed var(--accent);outline-offset:5px;box-shadow:0 0 0 9px var(--soft);animation:p-land .5s cubic-bezier(.22,1,.36,1) both}
+@keyframes p-land{from{opacity:.2;outline-offset:18px;box-shadow:0 0 0 0 var(--soft)}to{opacity:.8;outline-offset:5px;box-shadow:0 0 0 9px var(--soft)}}
+.p-node.drag-source.is-landing::after{content:"落在这里";position:absolute;left:50%;top:-34px;transform:translateX(-50%);padding:3px 10px;border-radius:999px;background:var(--accent);color:var(--on);font-size:12px;font-weight:700;line-height:1.5;white-space:nowrap;pointer-events:none;animation:p-label .42s cubic-bezier(.22,1.3,.36,1) .14s both}
+@keyframes p-label{from{opacity:0;transform:translate(-50%,8px) scale(.8)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
+.p-node.drag-carried{transition:opacity .25s ease,transform .44s cubic-bezier(.22,1.16,.36,1)}
+.p-node.preview-hidden{opacity:.12}
+.p-node.just-dropped{animation:p-dropped .9s ease-out}
+@keyframes p-dropped{0%{box-shadow:0 0 0 0 var(--accent)}35%{box-shadow:0 0 0 7px var(--accent)}100%{box-shadow:0 0 0 16px transparent}}
+.p-drop-marker:not([hidden]){animation:p-marker .26s cubic-bezier(.22,1.2,.36,1)}
+@keyframes p-marker{from{opacity:0;transform:scaleY(.3)}to{opacity:1;transform:none}}
+.p-group-frame.drop-pending{border-style:solid;box-shadow:inset 0 0 0 2px var(--frame-color)}
+.p-group-frame.drop-armed{border-style:solid;background:var(--soft);box-shadow:inset 0 0 0 4px var(--frame-color),0 0 24px var(--frame-color)}
+.p-group-frame.drop-invalid{border-color:var(--danger);border-style:solid}
+.p-drop-marker{position:absolute;width:6px;margin-left:-3px;border-radius:3px;background:var(--accent);box-shadow:0 0 0 3px var(--surface),0 0 14px var(--accent);pointer-events:none;z-index:6}
+.p-drop-marker::before,.p-drop-marker::after{content:"";position:absolute;left:-4px;width:14px;height:14px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px var(--surface)}
+.p-drop-marker::before{top:-7px}.p-drop-marker::after{bottom:-7px}
+.p-drop-marker.invalid,.p-drop-marker.invalid::before,.p-drop-marker.invalid::after{background:var(--danger)}
+.p-drop-marker[hidden]{display:none}
+.p-stage::after{content:"";position:absolute;inset:8px;border:2px dashed transparent;border-radius:18px;pointer-events:none;z-index:3;transition:border-color .16s ease,background-color .16s ease}
+.p-stage.drop-root-pending::after{border-color:var(--muted)}
+.p-stage.drop-root-armed::after{border-color:var(--accent);background:rgba(127,127,127,.06)}
+.p-drag-hint{position:absolute;left:50%;top:10px;z-index:45;transform:translateX(-50%);transition:background-color .24s ease,color .24s ease,border-color .24s ease;animation:p-hint-in .3s cubic-bezier(.22,1.2,.36,1) both;width:max-content;max-width:calc(100% - 40px);overflow:hidden;padding:5px 12px 6px;border:1px solid var(--line);border-radius:10px;text-align:center;background:var(--surface);color:var(--muted);font-size:11.5px;font-weight:500;line-height:1.4;box-shadow:0 4px 14px rgba(12,20,16,.08);opacity:.94;pointer-events:none}
+.p-drag-hint>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.p-drag-hint>small{display:block;margin-top:1px;font-size:10.5px;font-weight:400;opacity:.75}
+.p-drag-hint>span.swap{animation:p-hint-text .24s ease}
+.p-drag-hint.is-leaving{animation:p-hint-out .2s ease forwards}
+@keyframes p-hint-in{from{opacity:0;transform:translate(-50%,-10px) scale(.96)}to{opacity:1;transform:translate(-50%,0)}}
+@keyframes p-hint-out{to{opacity:0;transform:translate(-50%,-8px)}}
+@keyframes p-hint-text{from{opacity:.2;transform:translateY(4px)}to{opacity:1;transform:none}}
+.p-drag-hint>small[hidden]{display:none}
+.p-drag-hint>i{position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--accent);opacity:.6;transform:scaleX(0);transform-origin:left}
+.p-drag-hint.armed{color:var(--accent);border-color:var(--accent);font-weight:600}
+.p-drag-hint.armed>i{display:none}
+.p-drag-hint.invalid{color:var(--danger);background:var(--danger-bg);border-color:transparent}
+@keyframes p-dwell{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@media(prefers-reduced-motion:reduce){.p-stage.is-dragging .p-nodes .p-node,.p-stage.is-dragging .p-group-frame,.p-group-frame,.p-edges,.p-world.is-anchoring,.p-node.drag-source,.p-node.drag-carried{transition:none}.p-stage .p-node.p-drag-ghost,.p-node.drag-source.is-landing,.p-node.drag-source.is-landing::after,.p-node.just-dropped,.p-drop-marker:not([hidden]),.p-drag-hint,.p-drag-hint>span.swap,.p-drag-hint.is-leaving{animation:none}}
