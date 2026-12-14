@@ -17,7 +17,8 @@
     trophy: '<path d="M8 3h8v5a4 4 0 0 1-8 0V3Zm0 2H4v2a4 4 0 0 0 4 4m8-6h4v2a4 4 0 0 1-4 4m-4 1v6m-4 3h8m-6-3h4v3"/>',
     restart: '<path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/>',
     more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
-    down: '<path d="m6 9 6 6 6-6"/>', right: '<path d="m9 6 6 6-6 6"/>', up: '<path d="m6 15 6-6 6 6"/>',
+    down: '<path d="m6 9 6 6 6-6"/>', right: '<path d="m9 6 6 6-6 6"/>', up: '<path d="m6 15 6-6 6 6"/>', left: '<path d="m15 6-6 6 6 6"/>',
+    calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4m8-4v4"/><circle cx="8.5" cy="14.5" r=".6" fill="currentColor"/><circle cx="12" cy="14.5" r=".6" fill="currentColor"/><circle cx="15.5" cy="14.5" r=".6" fill="currentColor"/>',
     folder: '<path d="M3 6h7l2 2h9v12H3V6Z"/>', unit: '<circle cx="12" cy="12" r="6"/>',
     archive: '<rect x="3" y="3" width="18" height="5" rx="1"/><path d="M5 8v13h14V8m-10 4h6"/>',
     scale: '<path d="M12 3v17m-5 1h10M4 7h16M5 7l-4 7h8L5 7Zm14 0-4 7h8l-4-7Z"/>',
@@ -193,11 +194,25 @@
     const overdue = r.deadline && Date.now() > r.deadline;
     return '<div class="runbar"><div class="run-index">' + (r.index + 1) + '<small>/' + r.queue.length + '</small></div><div class="run-main"><strong>' + esc(r.name) + '</strong><span>' + (r.pendingStep ? '该步骤已完成，等待整组超时判定' : '第' + (r.index + 1) + '步 · ' + esc(next.task)) + (r.deadline ? ' · 整组最晚 ' + timeOf(r.deadline) : '') + '</span></div>' + button(overdue ? '超时判定' : '执行顺序', overdue ? 'group-window' : 'run-order', overdue && state.session ? 'disabled title="请先结算当前单元"' : '', 'small', overdue ? 'scale' : 'group') + (!state.session ? smallIcon('close', 'end-group', '取消选择，保留进度') : '') + '</div>';
   }
+  // The reservation chain only bites if its record is in plain sight, so show
+  // what is at stake beside the main chain and while a reservation waits.
+  function chainPair(c) {
+    const item = (label, counter, aux) => '<span class="chain-pair-item' + (aux ? ' is-aux' : '') + '"><small>' + label + '</small><b>#' + counter.streak + '</b><em>最佳 #' + counter.best + '</em></span>';
+    return '<div class="chain-pair">' + item('主链', c, false) + item('预约链', c.aux, true) + '</div>';
+  }
+  function auxStake(aux, late) {
+    return '<div class="aux-stake' + (late ? ' is-late' : '') + '"><div class="aux-stake-now"><small>预约链</small><strong>#' + aux.streak + '</strong></div><div class="aux-stake-paths"><span class="aux-win">' + icon('check') + '按时开始 → <b>#' + (aux.streak + 1) + '</b></span><span class="aux-lose">' + icon('close') + '失约 → 清零，从 #1 重来' + (aux.best ? '（最佳 #' + aux.best + '）' : '') + '</span></div></div>';
+  }
+  function auxLossText(aux, mainStreak) {
+    const main = mainStreak == null ? '' : '主链 #' + mainStreak + ' 不受影响。';
+    return (aux.streak ? '将清空预约链 <b>#' + aux.streak + '</b>' + (aux.best ? '（最佳 #' + aux.best + '）' : '') + '，下次从 #1 重新开始。' : '预约链目前为 #0，失约会开启新一轮。') + main;
+  }
+  function groupAux(r) { const g = r && state.nodes.find(n => n.id === r.nodeId); return g && g.aux ? g.aux : null; }
   function focusPage() {
     if (state.groupRun && state.groupRun.pendingStep) return '<section class="focus-page">' + summaryStrip() + runbar() + '<div class="focus-panel"><h2>本单元已记录</h2><p>整组完成窗口已过，需要先处理超时，再继续排程或结算整组。</p>' + button('处理整组超时', 'group-window', '', 'primary', 'scale') + '</div></section>';
     if (state.groupReservation) {
       const r = state.groupReservation, late = C.reservationOverdue(r);
-      return '<section class="focus-page has-session">' + summaryStrip() + '<div class="focus-panel"><div class="chain-caption"><strong>' + esc(r.name) + '</strong><span class="badge">任务群预约</span></div><div class="session-visual">' + icon('clock') + '</div><h2>' + (late ? '预约已逾期，等待判定' : '准备好后开始第一个单元') + '</h2><p class="current-task">' + esc(r.condition) + '</p><p class="small-muted">预约信号：' + esc(r.signal) + '</p>' + reservationTiming(r) + '<div class="focus-actions">' + button(late ? '处理逾期' : '满足条件并开始', late ? 'judge-group-reservation' : 'start-group-reserved', '', 'primary', 'play') + button('判定失约', 'fail-group-reservation', '', '', 'scale') + '</div></div></section>';
+      return '<section class="focus-page has-session">' + summaryStrip() + '<div class="focus-panel"><div class="chain-caption"><strong>' + esc(r.name) + '</strong><span class="badge">任务群预约</span></div><div class="session-visual">' + icon('clock') + '</div><h2>' + (late ? '预约已逾期，等待判定' : '准备好后开始第一个单元') + '</h2><p class="current-task">' + esc(r.condition) + '</p><p class="small-muted">预约信号：' + esc(r.signal) + '</p>' + (groupAux(r) ? auxStake(groupAux(r), late) : '') + reservationTiming(r) + '<div class="focus-actions">' + button(late ? '处理逾期' : '满足条件并开始', late ? 'judge-group-reservation' : 'start-group-reserved', '', 'primary', 'play') + button('判定失约', 'fail-group-reservation', '', '', 'scale') + '</div></div></section>';
     }
     const s = state.session, c = s ? chain(s.chainId) : resolveDraft();
     if (!c) return empty('先建立一条链', button('新建链条', 'create-chain', '', 'primary', 'plus'));
@@ -211,7 +226,7 @@
         '<div class="focus-elapsed"><span id="focus-elapsed-label">已专注</span><strong data-focus-elapsed role="timer" aria-live="off" aria-labelledby="focus-elapsed-label">' +
         focusElapsed(s) + '</strong></div>';
       body = visual + '<div class="session-heading"><span class="status-dot ' + (late ? 'danger-dot' : paused ? 'paused-dot' : '') + '"></span><h2>' + (reserved ? late ? '预约已逾期' : '等待开始' : paused ? '稍作停顿，回来继续' : '专心做眼前这件事') + '</h2></div><p class="current-task" title="' + esc(s.task) + '">' + esc(s.task) + '</p><div class="session-meta"><span class="badge">' + esc(C.categoryName(state, s.kind)) + '</span><span>' + (free ? '自由时长 · 最低 ' + required : '目标 ' + target) + ' 分钟</span></div>';
-      if (reserved) body += '<div class="aux-contract"><b>辅助链 #' + c.aux.streak + '</b><span>预约信号：' + esc(s.auxiliarySignal) + '</span><span>完成条件：' + esc(s.auxiliaryCondition) + '</span>' + '</div>';
+      if (reserved) body += auxStake(c.aux, late) + '<div class="aux-contract"><span>预约信号：' + esc(s.auxiliarySignal) + '</span><span>完成条件：' + esc(s.auxiliaryCondition) + '</span>' + '</div>';
       if (reserved) body += reservationTiming(s) + '<div class="focus-actions">' + button(late ? '处理逾期' : '满足条件并开始', late ? 'judge-reservation' : 'start-reserved', '', 'primary', late ? 'scale' : 'play') + button('判定失约', 'fail-reservation', '', '', 'scale') + '</div>';
       else {
         const eligible = C.canComplete(s), rule = c.rules.find(r => r.id === s.pauseRuleId);
@@ -219,13 +234,13 @@
       }
     }
     const receipt = !s && lastResult && (!state.groupRun || lastResult.groupRunId === state.groupRun.id) ? '<div class="receipt" role="status">' + icon(lastResult.success ? 'check' : 'pause') + '<span>' + (lastResult.success ? '又兑现了一次 · <strong>'+duration(lastResult.ms)+'</strong>' : '本次失败 · 不计入专注时长') + '</span></div>' : '';
-    return '<section class="focus-page' + (state.groupRun ? ' has-run' : '') + (s ? ' has-session' : '') + '">' + summaryStrip() + runbar() + '<div class="focus-panel ' + c.color + '"><div class="chain-caption"><div><span class="focus-chain-icon">' + icon(c.tier === 'elite' ? 'star' : 'leaf') + '</span><strong>' + esc(c.name) + '</strong></div><span class="badge ' + (c.tier === 'elite' ? 'elite-badge' : '') + '">' + C.TIERS[c.tier] + ' #' + c.streak + '</span></div>' + receipt + body + '</div></section>';
+    return '<section class="focus-page' + (state.groupRun ? ' has-run' : '') + (s ? ' has-session' : '') + '">' + summaryStrip() + runbar() + '<div class="focus-panel ' + c.color + '"><div class="chain-caption"><div><span class="focus-chain-icon">' + icon(c.tier === 'elite' ? 'star' : 'leaf') + '</span><strong>' + esc(c.name) + '</strong></div><span class="badge ' + (c.tier === 'elite' ? 'elite-badge' : '') + '">' + C.TIERS[c.tier] + (s ? ' #' + c.streak : '') + '</span></div>' + (s ? '' : chainPair(c)) + receipt + body + '</div></section>';
   }
   function pagination(page, count, size, prefix) { const pages = Math.max(1, Math.ceil(count / size)); return '<div class="pagination"><span>' + (page + 1) + ' / ' + pages + ' 页 · ' + count + '项</span><div>' + button('上一页', prefix + '-prev', page <= 0 ? 'disabled' : '', 'small') + button('下一页', prefix + '-next', page + 1 >= pages ? 'disabled' : '', 'small') + '</div></div>'; }
   function chainCard(c) {
     const cardText = c.baseChainId ? C.launchTrigger(state, c) : c.description || c.trigger;
     const attrs = 'data-id="' + c.id + '"', grid = state.settings.chainView === 'grid';
-    return '<article class="chain-card ' + c.color + (c.tier === 'elite' ? ' elite-card' : '') + '"><div class="chain-card-top"><span class="chain-symbol">' + icon(c.tier === 'elite' ? 'star' : c.tier === 'scout' ? 'focus' : 'link') + '</span><button class="card-title" data-action="chain-detail" ' + attrs + ' title="' + esc(c.name) + '"><h2>' + esc(c.name) + '</h2></button><div class="card-badges">' + (c.pinned ? '<span class="pin-label">' + icon('pin') + '置顶</span>' : '') + '<span class="badge ' + (c.tier === 'elite' ? 'elite-badge' : '') + '">' + (c.tier === 'elite' ? icon('star') : '') + C.TIERS[c.tier] + '</span></div></div><p class="card-description" title="' + esc(cardText) + '">' + esc(cardText) + '</p><div class="chain-progress"><strong class="chain-score"><small>#</small>' + c.streak + '</strong><div class="chain-progress-main"><span class="chain-cycle">连续兑现 · 第' + c.cycle + '轮</span>' + rail(c.streak) + '</div></div><div class="chain-details"><span>主链最佳 <b>#' + c.best + '</b></span><span>预约链 <b>#' + c.aux.streak + '</b></span><span>时长 <b>' + targetLabel(c) + '</b></span><span>累计 <b>' + c.total + '次</b></span></div><div class="card-actions">' + button(grid ? '查看' : '查看链条', 'chain-detail', attrs + ' aria-label="查看链条"', '', 'link') + (c.archived ? button('恢复', 'restore-chain', attrs, '', 'archive') : button('使用', 'select-chain', attrs, 'primary', 'play')) + smallIcon('more', 'chain-menu', '管理' + c.name, attrs) + '</div></article>';
+    return '<article class="chain-card ' + c.color + (c.tier === 'elite' ? ' elite-card' : '') + '"><div class="chain-card-top"><span class="chain-symbol">' + icon(c.tier === 'elite' ? 'star' : c.tier === 'scout' ? 'focus' : 'link') + '</span><button class="card-title" data-action="chain-detail" ' + attrs + ' title="' + esc(c.name) + '"><h2>' + esc(c.name) + '</h2></button><div class="card-badges">' + (c.pinned ? '<span class="pin-label">' + icon('pin') + '置顶</span>' : '') + '<span class="badge ' + (c.tier === 'elite' ? 'elite-badge' : '') + '">' + (c.tier === 'elite' ? icon('star') : '') + C.TIERS[c.tier] + '</span></div></div><p class="card-description" title="' + esc(cardText) + '">' + esc(cardText) + '</p><div class="chain-progress"><strong class="chain-score"><small>#</small>' + c.streak + '</strong><div class="chain-progress-main"><span class="chain-cycle">连续兑现 · 第' + c.cycle + '轮</span>' + rail(c.streak) + '</div></div><div class="chain-details"><span>主链最佳 <b>#' + c.best + '</b></span><span class="aux-detail">预约链 <b>#' + c.aux.streak + '</b></span><span>时长 <b>' + targetLabel(c) + '</b></span><span>累计 <b>' + c.total + '次</b></span></div><div class="card-actions">' + button(grid ? '查看' : '查看链条', 'chain-detail', attrs + ' aria-label="查看链条"', '', 'link') + (c.archived ? button('恢复', 'restore-chain', attrs, '', 'archive') : button('使用', 'select-chain', attrs, 'primary', 'play')) + smallIcon('more', 'chain-menu', '管理' + c.name, attrs) + '</div></article>';
   }
   function chainsPage() {
     const list = C.sortedChains(state, true).filter(c => c.archived === archivedChains && (!c.parentGroupId || archivedChains) && (chainType === 'all' || c.tier === chainType)), size = 12;
@@ -284,22 +299,141 @@
   }
 
   const eventNames = { rule_edited: '修改判例', rule_used: '引用判例', reservation_instant: '触发立即信号', group_reserved: '预约任务群', group_reservation_success: '任务群预约成功', group_reservation_failed: '任务群失约', group_failed: '任务群失败', group_exception: '任务群时间例外', focus_success: '完成', focus_failed: '失败', reservation_success: '预约成功', reservation_failed: '预约失约', rule_added: '新增判例', reserved: '预约', chain_created: '新建链', contract_changed: '开启新轮', chain_archived: '归档链', chain_restored: '恢复链', promoted: '继任精锐', paused: '暂停', group_complete: '完成任务群', group_stopped: '结束排程' };
+  // ---- Records: calendar archive (2.9.7) and the original text list ----
+  const RECORD_VIEW_KEY = 'corange.lianxu.record-view.v1';
+  let recordView = (() => { try { return localStorage.getItem(RECORD_VIEW_KEY) === 'list' ? 'list' : 'calendar'; } catch (_) { return 'calendar'; } })();
+  let calendarMode = 'month', calendarCursor = { y: new Date().getFullYear(), m: new Date().getMonth() }, calendarDay = '', calendarSlide = '';
+  const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
+  const dayKey = at => { const d = new Date(at); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  const keyDate = key => { const [y, m, d] = key.split('-').map(Number); return new Date(y, m - 1, d); };
+  function recordDays(list) {
+    // One entry per local calendar day: records, settled time and markers.
+    const days = new Map();
+    list.forEach(e => {
+      const key = dayKey(e.at);
+      let d = days.get(key);
+      if (!d) { d = { key, events: [], ms: 0, success: 0, failed: 0, misses: 0, favorites: 0, notes: 0 }; days.set(key, d); }
+      d.events.push(e); d.ms += C.creditedMs(e);
+      if (e.type === 'focus_success') d.success++;
+      if (e.type.endsWith('_failed')) d.failed++;
+      if (e.type === 'reservation_failed' || e.type === 'group_reservation_failed') d.misses++;
+      if (e.favorite) d.favorites++;
+      if (e.annotation) d.notes++;
+    });
+    days.forEach(d => { d.items = C.recordBuckets(d.events).length; });
+    return days;
+  }
+  function dayLevel(d) {
+    if (!d) return 0;
+    if (recordTab === 'favorites') return 4;
+    const hours = d.ms / 3600000;
+    return hours >= 5 ? 4 : hours >= 3 ? 3 : hours >= 1 ? 2 : 1;
+  }
+  function longestRun(keys) {
+    const sorted = [...keys].sort(); let best = 0, run = 0, last = null;
+    sorted.forEach(key => { const t = keyDate(key).getTime(); run = last != null && Math.round((t - last) / 86400000) === 1 ? run + 1 : 1; best = Math.max(best, run); last = t; });
+    return best;
+  }
+  function periodChips(days, label) {
+    const list = [...days.values()], items = list.reduce((n, d) => n + d.items, 0);
+    if (!list.length) return '<p class="cal-summary"><strong>' + label + '</strong> · ' + (recordTab === 'favorites' ? '还没有收藏' : '还没有记录') + '</p>';
+    const chips = recordTab === 'favorites'
+      ? [['收藏', list.length + ' 天'], ['共', items + ' 项'], ['带笔记', list.reduce((n, d) => n + d.notes, 0) + ' 条']]
+      : [['专注', list.filter(d => d.success).length + ' 天'], ['完成', list.reduce((n, d) => n + d.success, 0) + ' 次'], ['投入', duration(list.reduce((n, d) => n + d.ms, 0))], ['最长连续', longestRun(list.filter(d => d.success).map(d => d.key)) + ' 天'], ['预约失约', list.reduce((n, d) => n + d.misses, 0) + ' 次']];
+    return '<p class="cal-summary"><strong>' + label + '</strong></p><div class="cal-chips">' + chips.map(([k, v]) => '<span><small>' + k + '</small>' + esc(v) + '</span>').join('') + '</div>';
+  }
+  function monthCells(y, m) {
+    const first = new Date(y, m, 1), start = new Date(y, m, 1 - first.getDay()), cells = [];
+    const weeks = Math.ceil((first.getDay() + new Date(y, m + 1, 0).getDate()) / 7);
+    for (let i = 0; i < weeks * 7; i++) { const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i); cells.push({ key: dayKey(d.getTime()), date: d.getDate(), inMonth: d.getMonth() === m }); }
+    return cells;
+  }
+  function calendarMonth(days) {
+    const { y, m } = calendarCursor, today = dayKey(Date.now());
+    const cells = monthCells(y, m).map(c => {
+      const d = days.get(c.key), level = dayLevel(d), marks = (recordTab === 'tasks' && d && d.favorites ? '<i class="cal-star">' + icon('star') + '</i>' : '') + (d && d.notes ? '<i class="cal-note"></i>' : '') + (recordTab === 'tasks' && d && d.misses ? '<i class="cal-miss"></i>' : '');
+      const label = (c.inMonth ? '' : '其他月份 ') + Number(c.key.slice(5, 7)) + '月' + c.date + '日' + (d ? '，' + d.items + '项' + (d.ms ? '，投入' + duration(d.ms) : '') + (d.misses ? '，预约失约' + d.misses + '次' : '') : '，无记录');
+      return '<button type="button" class="cal-day lvl-' + level + (c.inMonth ? '' : ' is-outside') + (c.key === today ? ' is-today' : '') + (c.key === calendarDay ? ' is-selected' : '') + '" data-action="cal-day" data-day="' + c.key + '" aria-label="' + label + '" aria-pressed="' + (c.key === calendarDay) + '"><span>' + c.date + '</span>' + (d && recordTab === 'favorites' && d.items > 1 ? '<b>' + d.items + '</b>' : '') + (marks ? '<em>' + marks + '</em>' : '') + '</button>';
+    }).join('');
+    const monthDays = new Map([...days].filter(([key]) => key.startsWith(y + '-' + String(m + 1).padStart(2, '0'))));
+    const legend = recordTab === 'favorites' ? '<span class="cal-legend"><i class="lvl-4"></i>有收藏<small>角标为当天收藏数</small></span>' : '<span class="cal-legend" title="按当天成功任务的实际投入">少<i class="lvl-1"></i><i class="lvl-2"></i><i class="lvl-3"></i><i class="lvl-4"></i>多<small>1 / 3 / 5 小时</small><span class="cal-legend-miss"><i></i>预约失约</span></span>';
+    return '<div class="cal-weekdays" aria-hidden="true">' + WEEKDAYS.map(w => '<span>' + w + '</span>').join('') + '</div><div class="cal-grid ' + calendarSlide + '" role="group" aria-label="' + y + '年' + (m + 1) + '月">' + cells + '</div>' + legend + periodChips(monthDays, y + '年' + (m + 1) + '月');
+  }
+  function calendarYear(days) {
+    const y = calendarCursor.y, now = new Date();
+    const months = Array.from({ length: 12 }, (_, m) => {
+      const prefix = y + '-' + String(m + 1).padStart(2, '0'), inMonth = [...days.values()].filter(d => d.key.startsWith(prefix));
+      const dots = monthCells(y, m).map(c => '<i class="lvl-' + (c.inMonth ? dayLevel(days.get(c.key)) : 0) + (c.inMonth ? '' : ' is-outside') + '"></i>').join('');
+      const current = y === now.getFullYear() && m === now.getMonth();
+      return '<button type="button" class="cal-mini' + (current ? ' is-current' : '') + '" data-action="cal-month" data-month="' + m + '" aria-label="' + (m + 1) + '月，' + inMonth.length + '天有' + (recordTab === 'favorites' ? '收藏' : '记录') + '"><strong>' + (m + 1) + '月</strong><span class="cal-mini-grid">' + dots + '</span><small>' + (inMonth.length ? inMonth.length + ' 天' : '—') + '</small></button>';
+    }).join('');
+    const yearDays = new Map([...days].filter(([key]) => key.startsWith(y + '-')));
+    return '<div class="cal-year ' + calendarSlide + '">' + months + '</div>' + periodChips(yearDays, y + '年');
+  }
+  function recordDayPanel(days, bucketHTML) {
+    const fav = recordTab === 'favorites';
+    if (calendarDay) {
+      const d = days.get(calendarDay), date = keyDate(calendarDay);
+      const meta = d ? d.items + ' 项' + (d.ms ? ' · 投入 ' + duration(d.ms) : '') + (d.failed ? ' · 失败/失约 ' + d.failed : '') : fav ? '这一天没有收藏' : '这一天没有记录';
+      return '<div class="archive-day-head"><div><strong>' + (date.getMonth() + 1) + '月' + date.getDate() + '日 周' + WEEKDAYS[date.getDay()] + '</strong><small>' + meta + '</small></div>' + smallIcon('close', 'cal-clear', '回到整月档案') + '</div>' +
+        (d ? '<div class="archive-rows">' + C.recordBuckets(d.events).map(bucketHTML).join('') + '</div>' : '<div class="archive-empty">' + icon(fav ? 'star' : 'calendar') + '<p>' + (fav ? '在记录详情里点“收藏”，它就会出现在对应日期。' : '这一天没有完成、失败或开启新轮的记录。') + '</p></div>');
+    }
+    const { y, m } = calendarCursor, prefix = y + '-' + String(m + 1).padStart(2, '0');
+    const list = [...days.values()].filter(d => d.key.startsWith(prefix)).sort((a, b) => b.key.localeCompare(a.key));
+    const head = '<div class="archive-day-head"><div><strong>' + (m + 1) + '月' + (fav ? '收藏档案' : '记录') + '</strong><small>' + (list.length ? list.length + ' 天 · ' + list.reduce((n, d) => n + d.items, 0) + ' 项 · 点日期只看当天' : '这个月还没有' + (fav ? '收藏' : '记录')) + '</small></div></div>';
+    if (!list.length) return head + '<div class="archive-empty">' + icon(fav ? 'star' : 'calendar') + '<p>' + (fav ? '重要的任务和笔记收藏后，会按日期归档在这里。' : '换个月份看看，或者切到列表查看全部记录。') + '</p></div>';
+    return head + list.map(d => { const date = keyDate(d.key); return '<section class="archive-date"><button type="button" class="archive-date-head" data-action="cal-day" data-day="' + d.key + '"><span class="archive-date-num">' + date.getDate() + '</span><span><strong>周' + WEEKDAYS[date.getDay()] + '</strong><small>' + d.items + ' 项' + (d.ms ? ' · ' + duration(d.ms) : '') + '</small></span>' + icon('right') + '</button><div class="archive-rows">' + C.recordBuckets(d.events).map(bucketHTML).join('') + '</div></section>'; }).join('');
+  }
+  function recordCalendar(list, bucketHTML) {
+    const days = recordDays(list), { y, m } = calendarCursor, year = calendarMode === 'year';
+    const title = year ? y + '年' : y + '年' + (m + 1) + '月';
+    const head = '<div class="cal-head">' + smallIcon('left', 'cal-prev', year ? '上一年' : '上个月') + '<button type="button" class="cal-title" data-action="cal-mode" data-mode="' + (year ? 'month' : 'year') + '" aria-label="' + (year ? '回到月视图' : '切换到年视图') + '">' + title + icon('down') + '</button>' + smallIcon('right', 'cal-next', year ? '下一年' : '下个月') + '<span class="cal-head-space"></span><nav class="cal-mode" aria-label="日历范围">' + [['year', '年'], ['month', '月']].map(([k, v]) => '<button type="button" data-action="cal-mode" data-mode="' + k + '" aria-pressed="' + (calendarMode === k) + '">' + v + '</button>').join('') + '</nav><button type="button" class="link-button cal-today" data-action="cal-today">今天</button></div>';
+    return '<div class="record-archive"><div class="archive-layout"><div class="archive-calendar' + (year ? ' is-year' : '') + '">' + head + (year ? calendarYear(days) : calendarMonth(days)) + '</div><div class="archive-day">' + (year ? recordYearPanel(days) : recordDayPanel(days, bucketHTML)) + '</div></div></div>';
+  }
+  function shiftCalendar(step) {
+    if (calendarMode === 'year') calendarCursor = { y: calendarCursor.y + step, m: calendarCursor.m };
+    else { const d = new Date(calendarCursor.y, calendarCursor.m + step, 1); calendarCursor = { y: d.getFullYear(), m: d.getMonth() }; }
+    if (calendarDay && !calendarDay.startsWith(calendarCursor.y + '-' + String(calendarCursor.m + 1).padStart(2, '0'))) calendarDay = '';
+    calendarSlide = step > 0 ? 'slide-next' : 'slide-prev'; render();
+  }
+  // Swipe the calendar sideways to turn months (years in the year view).
+  let calendarSwipe = null, calendarSwiped = 0;
+  app.addEventListener('pointerdown', e => { calendarSwipe = route === 'records' && e.isPrimary && e.target.closest('.cal-grid,.cal-year,.cal-weekdays') ? { x: e.clientX, y: e.clientY } : null; });
+  app.addEventListener('pointerup', e => {
+    const start = calendarSwipe; calendarSwipe = null;
+    if (!start) return;
+    const dx = e.clientX - start.x, dy = e.clientY - start.y;
+    if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.6) { calendarSwiped = Date.now(); shiftCalendar(dx < 0 ? 1 : -1); }
+  });
+  app.addEventListener('pointercancel', () => { calendarSwipe = null; });
+  app.addEventListener('click', e => { if (Date.now() - calendarSwiped < 400 && e.target.closest('.cal-day,.cal-mini')) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+  function recordYearPanel(days) {
+    const y = calendarCursor.y, fav = recordTab === 'favorites';
+    const months = Array.from({ length: 12 }, (_, m) => { const prefix = y + '-' + String(m + 1).padStart(2, '0'), list = [...days.values()].filter(d => d.key.startsWith(prefix)); return { m, list, items: list.reduce((n, d) => n + d.items, 0), ms: list.reduce((n, d) => n + d.ms, 0) }; });
+    const max = Math.max(1, ...months.map(x => fav ? x.items : x.ms));
+    return '<div class="archive-day-head"><div><strong>' + y + '年 · 每月' + (fav ? '收藏' : '投入') + '</strong><small>点月份进入月历</small></div></div><div class="archive-months">' + months.map(x => '<button type="button" class="archive-month" data-action="cal-month" data-month="' + x.m + '"><span>' + (x.m + 1) + '月</span><span class="archive-bar"><i style="width:' + Math.round((fav ? x.items : x.ms) / max * 100) + '%"></i></span><small>' + (fav ? x.items + ' 项' : x.ms ? duration(x.ms) : x.list.length ? x.list.length + ' 天' : '—') + '</small></button>').join('') + '</div>';
+  }
   function recordsPage() {
     const tabs='<nav class="record-tabs" aria-label="记录分类">'+[['tasks','任务记录'],['favorites','收藏']].map(([id,label])=>'<button type="button" data-action="record-tab" data-tab="'+id+'" aria-pressed="'+(recordTab===id)+'">'+label+'</button>').join('')+'</nav>';
+    const viewSwitch='<nav class="record-view-switch" aria-label="记录显示方式">'+[['calendar','日历','calendar'],['list','列表','list']].map(([id,label,glyph])=>'<button type="button" data-action="record-view" data-view="'+id+'" aria-pressed="'+(recordView===id)+'">'+icon(glyph)+'<span>'+label+'</span></button>').join('')+'</nav>';
     const filter={...recordFilter,journal:recordTab!=='favorites',favorite:recordTab==='favorites'}, list=C.queryEvents(state,filter),buckets=C.recordBuckets(list),size=pageSize('record');recordPage=Math.min(recordPage,Math.max(0,Math.ceil(buckets.length/size)-1));
     const recordedMs = list.reduce((sum,e)=>sum+C.creditedMs(e),0);
     const row=(e,inGroup=false)=>{
       const complete=e.type==='group_complete',glyph=e.type.endsWith('_failed')?'close':e.type==='focus_success'?'check':complete?'trophy':e.type==='contract_changed'?'restart':'records';
       const path=inGroup&&(e.groupPath||[]).slice(1,-1).join(' / ');
-      return '<button type="button" class="record-row'+(inGroup?' record-child':'')+(complete?' record-run-complete':'')+'" data-action="record-detail" data-id="'+e.id+'"><span class="record-state '+(e.type.endsWith('_failed')?'failure':'')+'">'+icon(glyph)+'</span><span class="row-main"><strong>'+esc(complete?(e.task||'本批任务群已完成'):e.task||e.chainName||e.groupName||eventNames[e.type])+'</strong><span>'+esc(e.chainName||e.groupName||'')+(e.tier?' · '+C.TIERS[e.tier]:'')+(e.kind?' · '+esc(e.kindName||C.categoryName(state,e.kind)):'')+(path?' · '+esc(path):'')+'</span>'+(e.annotation?'<small class="record-note-preview">'+icon('edit')+esc(e.annotation)+'</small>':'')+'</span><span class="record-side">'+(e.favorite?'<span class="record-favorite-label">'+icon('star')+(complete?'整组已收藏':'已收藏')+'</span>':'')+'<strong>'+(e.type==='focus_failed'?'失败 · 不计时':e.type==='focus_success'?duration(e.elapsedMs):esc(eventNames[e.type]))+'</strong><time>'+dateTime(e.at)+'</time></span></button>';
+      return '<button type="button" class="record-row'+(inGroup?' record-child':'')+(complete?' record-run-complete':'')+'" data-action="record-detail" data-id="'+e.id+'"><span class="record-state '+(e.type.endsWith('_failed')?'failure':'')+'">'+icon(glyph)+'</span><span class="row-main"><strong>'+esc(complete?(e.task||'本批任务群已完成'):e.task||e.chainName||e.groupName||eventNames[e.type])+'</strong><span>'+esc(e.chainName||e.groupName||'')+(e.tier?' · '+C.TIERS[e.tier]:'')+(e.kind?' · '+esc(e.kindName||C.categoryName(state,e.kind)):'')+(path?' · '+esc(path):'')+'</span>'+(e.annotation?'<small class="record-note-preview">'+icon('edit')+esc(e.annotation)+'</small>':'')+'</span><span class="record-side">'+(e.favorite?'<span class="record-favorite-label">'+icon('star')+(complete?'整组已收藏':'已收藏')+'</span>':'')+'<strong>'+(e.type==='focus_failed'?'失败 · 不计时':e.type==='focus_success'?duration(e.elapsedMs):esc(eventNames[e.type]))+'</strong><time>'+(recordView==='calendar'?timeOf(e.at):dateTime(e.at))+'</time></span></button>';
     };
     const bucket=b=>{
       if(!b.group)return row(b.records[0]);
       const good=b.records.filter(e=>e.type==='focus_success').length,bad=b.records.filter(e=>e.type.endsWith('_failed')).length,ms=b.records.reduce((v,e)=>v+C.creditedMs(e),0),complete=b.records.find(e=>e.type==='group_complete'),saved=complete&&complete.favorite;
-      return '<details class="record-run" data-run="'+esc(b.id)+'" '+(recordExpanded.has(b.id)?'open':'')+'><summary><span class="record-run-title">'+icon('group')+'<span><strong>'+esc(b.name)+'</strong><small>任务群'+(complete?' · 已完成':'')+(saved?' · 整组已收藏':'')+'</small></span></span><span class="record-run-meta">完成 '+good+' · 失败 '+bad+' · '+duration(ms)+'<time>'+dateTime(b.at)+'</time></span><span class="record-run-arrow">'+icon('down')+'</span></summary><div class="record-run-children" role="group" aria-label="'+esc(b.name)+'的子任务记录">'+b.records.map(e=>row(e,true)).join('')+'</div></details>';
+      return '<details class="record-run" data-run="'+esc(b.id)+'" '+(recordExpanded.has(b.id)?'open':'')+'><summary><span class="record-run-title">'+icon('group')+'<span><strong>'+esc(b.name)+'</strong><small>任务群'+(complete?' · 已完成':'')+(saved?' · 整组已收藏':'')+'</small></span></span><span class="record-run-meta">完成 '+good+' · 失败 '+bad+' · '+duration(ms)+'<time>'+(recordView==='calendar'?timeOf(b.at):dateTime(b.at))+'</time></span><span class="record-run-arrow">'+icon('down')+'</span></summary><div class="record-run-children" role="group" aria-label="'+esc(b.name)+'的子任务记录">'+b.records.map(e=>row(e,true)).join('')+'</div></details>';
     };
     const activeFilters=[recordFilter.tier!=='all'?C.TIERS[recordFilter.tier]:'',recordFilter.chainId!=='all'?(chain(recordFilter.chainId)||{}).name:'',recordFilter.kind!=='all'?C.categoryName(state,recordFilter.kind):'',recordFilter.type!=='all'?'已选记录范围':''].filter(Boolean);
-    return '<section class="list-page records-page">'+tabs+'<div class="record-search"><label class="visually-hidden" for="record-search">搜索任务和笔记</label><input type="search" id="record-search" maxlength="200" placeholder="搜索任务、备注和笔记" value="'+esc(recordFilter.search||'')+'"></div><details class="record-filter-panel" '+(recordFiltersOpen?'open':'')+'><summary>'+icon('settings')+'<strong>筛选</strong><span>'+esc(activeFilters.join(' · ')||'全部记录')+'</span>'+icon('down')+'</summary><div class="record-filters"><div><label for="record-tier">链条类型</label><select id="record-tier">'+options([['all','全部类型'],...Object.entries(C.TIERS)],recordFilter.tier)+'</select></div><div><label for="record-chain">具体链条</label><select id="record-chain">'+options([['all','全部链条'],...state.chains.map(c=>[c.id,c.name])],recordFilter.chainId)+'</select></div><div><label for="record-kind">任务分类</label><select id="record-kind">'+options([['all','全部分类'],...kindOptions('',false,true)],recordFilter.kind)+'</select></div><div><label for="record-type">记录范围</label><select id="record-type">'+options([['all','完成／失败／新轮'],['focus','任务完成与失败'],['group','任务群'],['success','成功'],['failed','失败 / 失约'],['cycle','开启新轮']],recordFilter.type)+'</select></div></div></details><div class="record-summary">'+button('统计','task-statistics','aria-label="专注与判例统计"','small','records')+'<span>'+(recordTab==='favorites'?buckets.length+'项收藏':list.length+'条记录')+(recordedMs?' · 累计投入 '+duration(recordedMs):'')+'</span></div><div class="list-content records-list">'+(list.length?buckets.slice(recordPage*size,(recordPage+1)*size).map(bucket).join(''):empty(recordTab==='favorites'?'在记录详情里点“收藏”，重要任务和笔记会集中显示在这里':'没有匹配记录'))+'</div>'+pagination(recordPage,buckets.length,size,'records')+'</section>';
+    const search='<div class="record-search"><label class="visually-hidden" for="record-search">搜索任务和笔记</label><input type="search" id="record-search" maxlength="200" placeholder="搜索任务、备注和笔记" value="'+esc(recordFilter.search||'')+'"></div>';
+    const filters='<details class="record-filter-panel" '+(recordFiltersOpen?'open':'')+'><summary>'+icon('settings')+'<strong>筛选</strong><span>'+esc(activeFilters.join(' · ')||'全部记录')+'</span>'+icon('down')+'</summary><div class="record-filters"><div><label for="record-tier">链条类型</label><select id="record-tier">'+options([['all','全部类型'],...Object.entries(C.TIERS)],recordFilter.tier)+'</select></div><div><label for="record-chain">具体链条</label><select id="record-chain">'+options([['all','全部链条'],...state.chains.map(c=>[c.id,c.name])],recordFilter.chainId)+'</select></div><div><label for="record-kind">任务分类</label><select id="record-kind">'+options([['all','全部分类'],...kindOptions('',false,true)],recordFilter.kind)+'</select></div><div><label for="record-type">记录范围</label><select id="record-type">'+options([['all','完成／失败／新轮'],['focus','任务完成与失败'],['group','任务群'],['success','成功'],['failed','失败 / 失约'],['cycle','开启新轮']],recordFilter.type)+'</select></div></div></details>';
+    const top='<div class="record-head">'+tabs+viewSwitch+'</div>'+search+filters;
+    if(recordView==='calendar'){const html='<section class="list-page records-page is-calendar">'+top+recordCalendar(list,bucket)+'</section>';calendarSlide='';return html;}
+    return '<section class="list-page records-page">'+top+'<div class="record-summary">'+button('统计','task-statistics','aria-label="专注与判例统计"','small','records')+'<span>'+(recordTab==='favorites'?buckets.length+'项收藏':list.length+'条记录')+(recordedMs?' · 累计投入 '+duration(recordedMs):'')+'</span></div><div class="list-content records-list">'+(list.length?buckets.slice(recordPage*size,(recordPage+1)*size).map(bucket).join(''):empty(recordTab==='favorites'?'在记录详情里点“收藏”，重要任务和笔记会集中显示在这里':'没有匹配记录'))+'</div>'+pagination(recordPage,buckets.length,size,'records')+'</section>';
   }
 
   function categoryRows() {
@@ -339,14 +473,18 @@
     const history = settingsFold('history','记录整理',button('清空任务历史','clear-task-history','','small danger'));
     return '<section class="settings-page settings-simple">' + (syncUI ? syncUI.section() : '') + backup + appearance +
       '<div class="settings-section settings-compact settings-management">' + interaction + categories + history + '</div>' +
-      '<p class="settings-version">链序 <span id="app-version">2.9.5</span></p></section>';
+      '<p class="settings-version">链序 <span id="app-version">2.10.0</span></p></section>';
   }
   function render() {
     renderedDay = new Date().toDateString(); setTheme(); document.body.dataset.sessionActive = String(!!state.session);
     const names = { focus: '今日专注', chains: '任务', groups: '任务', policies: '国策', records: '记录', settings: '设置' }, pages = { focus: focusPage, chains: chainsPage, groups: groupsPage, policies: () => policyUI.page(), records: recordsPage, settings: settingsPage };
     const entering = lastRoute !== route; if (lastRoute === 'policies' && route !== 'policies') policyUI.leave(); lastRoute = route;
+    // Pages that scroll inside themselves keep their position across re-renders
+    // (for example after changing a setting), but start at the top on entry.
+    const keptScroll = entering ? [] : ['.settings-page', '.record-archive'].map(selector => { const el = app.querySelector(selector); return el && el.scrollTop ? [selector, el.scrollTop] : null; }).filter(Boolean);
     const prompts = state.policyPrompts.filter(p => !p.resolvedAt);
     app.innerHTML = '<div class="shell"><aside class="sidebar"><div class="brand"><span class="brand-mark">' + icon('link') + '</span><strong>链序</strong></div><nav aria-label="主导航">' + [['focus', 'focus'], ['chains', 'link'], ['policies', 'group'], ['records', 'records'], ['settings', 'settings']].map(([key, glyph]) => '<a href="#' + key + '" class="nav-item" ' + (route === key || key === 'chains' && route === 'groups' ? 'aria-current="page"' : '') + '>' + icon(glyph) + '<span>' + (key === 'focus' ? '今日' : names[key]) + '</span></a>').join('') + '</nav><span class="sidebar-local">本地保存 · 离线可用</span></aside><div class="workspace"><header><div class="header-title"><span class="mobile-mark">' + icon('link') + '</span><h1>' + names[route] + '</h1></div><div class="header-actions">' + (prompts.length ? '<button class="link-button header-policy-prompts" data-action="policy-prompts">联动 ' + prompts.length + '</button>' : '') + '<span class="header-state"><i></i>' + (state.session ? state.session.phase === 'reserved' ? '已预约' : state.session.phase === 'paused' ? '已暂停' : '进行中' : state.groupReservation ? '已预约任务群' : '本地保存') + '</span>' + smallIcon('sun', 'theme-toggle', '切换明暗主题') + '</div></header><main id="main" class="' + (entering ? 'route-enter' : '') + '" data-route="' + route + '">' + (storageProblem ? '<div class="error-banner" role="alert">' + esc(storageProblem) + '</div>' : '') + (['chains', 'groups'].includes(route) ? '<nav class="task-view-tabs" aria-label="任务视图"><a href="#chains" aria-current="' + (route === 'chains' ? 'page' : 'false') + '">链条</a><a href="#groups" aria-current="' + (route === 'groups' ? 'page' : 'false') + '">任务群</a></nav>' : '') + pages[route]() + '</main></div></div>';
+    keptScroll.forEach(([selector, top]) => { const el = app.querySelector(selector); if (el) el.scrollTop = top; });
     if (route === 'policies') policyUI.mount();
     updateEligibility(); scheduleEligibility();if(syncUI)syncUI.repaint();
   }
@@ -661,7 +799,7 @@
     const reservation = mode === 'reservation';
     form(reservation ? '允许同类逾期，并现在开始' : '新增允许判例', (mode === 'rule' ? select('适用范围', 'scope', [['focus', '主链'], ['reservation', '辅助链']], 'focus') + select('作用', 'actionType', [['pause', '允许暂停'], ['allow', '不允许暂停'], ['early', '允许提前完成（仍需达到时间门槛）']], 'pause') : '') + field('允许的行为', 'behavior', '', 'required maxlength="120"') + '<div class="field"><label for="form-condition">适用条件</label><textarea name="condition" id="form-condition" required maxlength="300" rows="3"></textarea></div>' + (mode === 'interruption' ? '<label class="check-label"><input type="checkbox" name="pause" checked>允许暂停并立即暂停</label>' : '') + (reservation ? '<p class="small-muted">确认后立即启动。</p>' : ''), reservation ? '允许并开始' : '保存判例', async data => { await save({ type: reservation ? 'judge_reservation' : mode === 'interruption' ? 'allow_interruption' : 'add_rule', chainId: c.id, ...data, allow: true, pause: mode === 'interruption' ? data.pause === 'on' : data.actionType === 'pause', scope: reservation ? 'reservation' : data.scope || 'focus' }); if (mode === 'rule') rulesDialog(chain(c.id)); else { closeAllDialogs(); render(); } });ruleConditionOptional(document.querySelector('#modal-form'),reservation?'reservation':'focus',!reservation);
   }
-  function failForm(reservation) { form(reservation ? '判定预约失约' : '判定任务失败', '<p class="small-muted">' + (reservation ? '只重开预约链，主链保留。' : '只重开本条主链，预约和其他链保留；失败尝试保留详情，但不计入专注时长。') + '</p><div class="field"><label for="form-reason">' + (reservation ? '失约原因' : '原因') + '（选填）</label><textarea name="reason" id="form-reason" maxlength="300" rows="3" placeholder="可以留空，也可以记下下次想调整的地方"></textarea></div>', '确认' + (reservation ? '失约' : '失败'), async data => { const ended = state.session, ms = reservation ? 0 : C.elapsed(ended); await save({ type: reservation ? 'judge_reservation' : 'fail_focus', allow: false, reason: data.reason }); rememberEndedSession(ended); closeAllDialogs(); if (!reservation) lastResult = { success: false, ms, groupRunId: ended.groupRunId }; render(); }); }
+  function failForm(reservation) { form(reservation ? '判定预约失约' : '判定任务失败', (reservation ? '<p class="aux-loss">' + auxLossText(chain(state.session.chainId).aux, chain(state.session.chainId).streak) + '</p>' : '<p class="small-muted">只重开本条主链，预约和其他链保留；失败尝试保留详情，但不计入专注时长。</p>') + '<div class="field"><label for="form-reason">' + (reservation ? '失约原因' : '原因') + '（选填）</label><textarea name="reason" id="form-reason" maxlength="300" rows="3" placeholder="可以留空，也可以记下下次想调整的地方"></textarea></div>', '确认' + (reservation ? '失约' : '失败'), async data => { const ended = state.session, ms = reservation ? 0 : C.elapsed(ended); await save({ type: reservation ? 'judge_reservation' : 'fail_focus', allow: false, reason: data.reason }); rememberEndedSession(ended); closeAllDialogs(); if (!reservation) lastResult = { success: false, ms, groupRunId: ended.groupRunId }; render(); }); }
   function judgment(reservation) {
     const c = chain(state.session.chainId);
     const scope = reservation ? 'reservation' : 'focus';
@@ -792,7 +930,7 @@
     form('预约「' + n.name + '」', '<p>信号：' + esc(n.auxiliarySignal) + '</p><p>完成条件：' + esc(n.auxiliaryCondition) + '</p>' + field('预约窗口 / 分钟', 'reservationMinutes', n.reservationMinutes, 'type="number" inputmode="numeric" min="1" max="1440" required') + reservationPresets() + '<p class="small-muted">到期后另有2分钟缓冲，缓冲内可直接开始。</p>', '确认预约', async d => { await save({ type: 'reserve_group', nodeId: n.id, reservationMinutes: Number(d.reservationMinutes) }); closeAllDialogs(); changeRoute('focus'); }, 'dialog');
   }
   function groupReservationJudgment(fail = false) {
-    if (fail) form('判定任务群失约', field('失约原因（选填）', 'reason', '', 'maxlength="300"'), '确认失约', async d => { await transact({ type: 'judge_group_reservation', allow: false, reason: d.reason }); closeDialog(); }, 'dialog');
+    if (fail) form('判定任务群失约', (groupAux(state.groupReservation) ? '<p class="aux-loss">' + auxLossText(groupAux(state.groupReservation)) + '</p>' : '') + field('失约原因（选填）', 'reason', '', 'maxlength="300"'), '确认失约', async d => { await transact({ type: 'judge_group_reservation', allow: false, reason: d.reason }); closeDialog(); }, 'dialog');
     else form('允许同类预约例外', field('例外行为', 'behavior', '', 'required maxlength="120"') + field('适用条件（选填）', 'condition', '', 'maxlength="300"'), '允许并开始', async d => { await transact({ type: 'judge_group_reservation', allow: true, ...d }); closeDialog(); }, 'dialog');
   }
   function groupWindowJudgment() {
@@ -825,6 +963,13 @@
     const n = () => state.nodes.find(n => n.id === id);
     if (action === 'pick-home') await pickHome(b);
     else if(action==='record-tab'){recordTab=b.dataset.tab;recordPage=0;if(recordTab==='favorites')recordFilter.type='all';render();}
+    else if(action==='record-view'){recordView=b.dataset.view==='list'?'list':'calendar';try{localStorage.setItem(RECORD_VIEW_KEY,recordView);}catch(_){}render();}
+    else if(action==='cal-day'){const key=b.dataset.day;if(calendarDay===key)calendarDay='';else{calendarDay=key;const d=keyDate(key);if(d.getFullYear()!==calendarCursor.y||d.getMonth()!==calendarCursor.m){calendarSlide=d.getTime()>new Date(calendarCursor.y,calendarCursor.m,1).getTime()?'slide-next':'slide-prev';calendarCursor={y:d.getFullYear(),m:d.getMonth()};}}render();if(calendarDay){const panel=app.querySelector('.archive-day');if(panel&&window.innerWidth<=900)panel.scrollIntoView({block:'nearest',behavior:'smooth'});}}
+    else if(action==='cal-clear'){calendarDay='';render();}
+    else if(action==='cal-prev'||action==='cal-next'){shiftCalendar(action==='cal-next'?1:-1);}
+    else if(action==='cal-mode'){calendarMode=b.dataset.mode==='year'?'year':'month';calendarSlide='';render();}
+    else if(action==='cal-month'){calendarMode='month';calendarCursor={y:calendarCursor.y,m:Number(b.dataset.month)};calendarDay='';calendarSlide='slide-zoom';render();}
+    else if(action==='cal-today'){const now=new Date();calendarMode='month';calendarCursor={y:now.getFullYear(),m:now.getMonth()};calendarDay=dayKey(now.getTime());calendarSlide='slide-zoom';render();}
     else if (action === 'task-statistics') taskStatistics();
     else if(action==='record-edit') recordEdit(state.events.find(e=>e.id===id));
     else if(action==='record-note') recordNote(state.events.find(e=>e.id===id));
@@ -847,7 +992,7 @@
     else if (action === 'reuse-reservation-rule') { await transact({ type: 'judge_reservation', allow: true, ruleId: id }); closeDialog(); }
     else if (action === 'group-config') groupConfig(n());
     else if (action === 'reserve-group') groupReservationForm(n());
-    else if (action === 'start-group-reserved') await transact({ type: 'start_reserved_group' });
+    else if (action === 'start-group-reserved') { const id = state.groupReservation && state.groupReservation.nodeId; await transact({ type: 'start_reserved_group' }); const g = state.nodes.find(n => n.id === id); if (g && g.aux) toast('预约兑现 · 任务群预约链 #' + g.aux.streak); }
     else if (action === 'judge-group-reservation') groupReservationJudgment();
     else if (action === 'fail-group-reservation') groupReservationJudgment(true);
     else if (action === 'group-window') groupWindowJudgment();
@@ -992,7 +1137,7 @@
     else if (action === 'continue-group') changeRoute('focus');
     else if (action === 'select-chain') { if (state.session || state.groupRun) throw new Error('请先结算当前任务与排程'); const c = chain(id); await rememberChain(id); draft = { chainId: id, task: c.defaultTask, kind: c.kind, goalMinutes: c.goalMinutes, runKey: '' }; lastResult = null; changeRoute('focus'); }
     else if (action === 'restore-chain') await transact({ type: 'restore_chain', chainId: id }, '链条已恢复');
-    else if (action === 'start-reserved') await transact({ type: 'start_reserved' });
+    else if (action === 'start-reserved') { await transact({ type: 'start_reserved' }); const c = state.session && chain(state.session.chainId); if (c) toast('预约兑现 · 预约链 #' + c.aux.streak); }
     else if (action === 'pause') pauseDialog(); else if (action === 'resume') await transact({ type: 'resume' });
     else if (action === 'judge-focus') judgment(false); else if (action === 'judge-reservation') judgment(true); else if (action === 'fail-reservation') failForm(true);
     else if (action === 'rules') rulesDialog(chain(id)); else if (action === 'create-chain') chainForm(); else if (action === 'chain-menu') chainMenu(chain(id));

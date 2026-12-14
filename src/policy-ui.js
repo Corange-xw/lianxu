@@ -38,6 +38,7 @@
     }
     function mount() {
       if (rootEvents) rootEvents.abort();
+      abortDrag();
       host = document.getElementById('policy-root'); if (!host) return;
       if (sourceCreatedAt !== getState().createdAt) { selected = null; multi.clear(); undoStack = []; redoStack = []; camera = null; sourceCreatedAt = getState().createdAt;librarySelected=null;binCamera=null; }
       if (!camera) camera = Object.assign({}, getState().policySettings.camera);
@@ -115,14 +116,14 @@
       syncFixedLayout();
       applyCamera(); drawEdges(); hydrateImages(host.querySelector('.p-stage')); drawQuick(); drawMinimap();
       host.querySelector('.p-statusbar').classList.toggle('choosing-parent',!!connectMode);
-      const status=host.querySelector('#policy-selection-status');if(connectMode)status.innerHTML='点一张名片作为新的上级 '+button('不设上级','make-root')+button('取消','cancel-connect');else status.textContent=s.policies.length+'个节点'+(multi.size?' · 已选'+multi.size+'个':' · 双击名片编辑');
+      const status=host.querySelector('#policy-selection-status');if(connectMode)status.innerHTML='点一张名片作为新的上级 '+button('不设上级','make-root')+button('取消','cancel-connect');else status.textContent=s.policies.length+'个节点'+(multi.size?' · 已选'+multi.size+'个':' · 双击编辑 · 长按拖动');
     }
     function hydrateImages(scope){
       if(!scope)return;scope.querySelectorAll('img[data-media]').forEach(img=>{img.draggable=false;S.mediaURL(img.dataset.media).then(url=>{if(!img.isConnected)return;img.onload=()=>scheduleGeometry();img.src=url;if(img.complete)scheduleGeometry();}).catch(()=>{if(img.isConnected){img.alt='图片暂未读取，请检查备份';img.classList.add('p-image-error');}});});
     }
     function viewNode(n){const media=getState().policyMedia.find(m=>m.id===n.imageIds[0]);return Object.assign({},n,{width:P.cardWidth(n,media),cardWidthApplied:true},fixedPositions.get(n.id)||{});}
     function scheduleGeometry(){if(interacting){geometryPending=true;return;}if(geometryFrame!=null)return;geometryFrame=requestAnimationFrame(()=>{geometryFrame=null;if(interacting){geometryPending=true;return;}if(!host||!host.isConnected||view!=='tree'||!host.querySelector('.p-stage'))return;syncFixedLayout();drawEdges();drawMinimap();});}
-    function drawGroupFrames(){const target=host&&host.querySelector('.p-group-frames');if(!target)return;target.innerHTML=[...(fixedPositions.frames||new Map()).values()].map(f=>{const g=getState().policies.find(n=>n.id===f.id);if(!g)return '';const c=P.getColor(getState(),g);return '<div class="p-group-frame" style="left:'+f.x+'px;top:'+f.y+'px;width:'+f.width+'px;height:'+f.height+'px;--frame-color:'+c+';--frame-fill:'+c+'14"></div>';}).join('');}
+    function drawGroupFrames(){const target=host&&host.querySelector('.p-group-frames');if(!target)return;target.innerHTML=[...(fixedPositions.frames||new Map()).values()].map(f=>{const g=getState().policies.find(n=>n.id===f.id);if(!g)return '';const c=P.getColor(getState(),g);return '<div class="p-group-frame" data-id="'+esc(f.id)+'" style="left:'+f.x+'px;top:'+f.y+'px;width:'+f.width+'px;height:'+f.height+'px;--frame-color:'+c+';--frame-fill:'+c+'14"></div>';}).join('');}
     function syncFixedLayout(){
       if(!host||!host.querySelector('.p-stage'))return;
       host.querySelectorAll('.p-node').forEach(el=>heights.set(el.dataset.id,el.offsetHeight));
@@ -286,116 +287,76 @@
         '<div><dt>维持记录</dt><dd>本轮 ' + held.current + ' 天 · 累计 ' + held.total + ' 天</dd></div>' +
         '<div><dt>失约次数</dt><dd>' + (entry.node.failureCount || 0) + ' 次</dd></div></dl>', null, false, 'dialog');
     }
+    function archiveTime(at,withYear){
+      const d=new Date(at),now=new Date(),opts={month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false};
+      if(withYear||d.getFullYear()!==now.getFullYear())opts.year='numeric';
+      return new Intl.DateTimeFormat('zh-CN',opts).format(d);
+    }
+    function libraryForest(s){
+      // Rebuild the archived parent/child outline. Parents are looked up in the
+      // same archive batch first, so a branch archived together stays together.
+      const entries=s.policyLibrary.filter(e=>!e.deletedAt);
+      const find=(e,id)=>!id?null:entries.find(p=>p.id!==e.id&&p.node.id===id&&p.batchId===e.batchId)||entries.find(p=>p.id!==e.id&&p.node.id===id);
+      const parentOf=new Map();
+      entries.forEach(e=>{const ids=[e.originalParentId===undefined?e.node.parentId:e.originalParentId,...(e.originalAdditionalParentIds||e.node.additionalParentIds||[]),e.originalGroupId===undefined?e.node.groupId:e.originalGroupId];
+        const p=ids.map(id=>find(e,id)).find(Boolean);if(p)parentOf.set(e.id,p.id);});
+      // Break any cycle left by old data so every entry is reachable once.
+      parentOf.forEach((_,id)=>{const seen=new Set([id]);let cur=parentOf.get(id);while(cur){if(seen.has(cur)){parentOf.delete(id);break;}seen.add(cur);cur=parentOf.get(cur);}});
+      const kids=new Map();entries.forEach(e=>{const p=parentOf.get(e.id);if(p){if(!kids.has(p))kids.set(p,[]);kids.get(p).push(e);}});
+      kids.forEach(list=>list.sort((a,b)=>(a.node.order||0)-(b.node.order||0)));
+      const roots=entries.filter(e=>!parentOf.has(e.id)).sort((a,b)=>b.archivedAt-a.archivedAt);
+      return {entries,roots,kids};
+    }
+    function originalPlaceText(s,entry){
+      const parentId=entry.originalParentId===undefined?entry.node.parentId:entry.originalParentId,groupId=entry.originalGroupId===undefined?entry.node.groupId:entry.originalGroupId;
+      const parts=[];
+      if(parentId){const live=s.policies.find(n=>n.id===parentId||(entry.originalParentOriginId&&n.originId===entry.originalParentOriginId));const archived=!live&&s.policyLibrary.some(e=>!e.deletedAt&&e.node.id===parentId);parts.push('原在「'+(live?live.title:entry.originalParentTitle||'已移除的国策')+'」下'+(live?'':archived?'（也在国策库）':'（已不在树上）'));}
+      if(groupId){const live=s.policies.find(n=>n.kind==='group'&&(n.id===groupId||(entry.originalGroupOriginId&&n.originId===entry.originalGroupOriginId)));parts.push('原属「'+(live?live.title:entry.originalGroupTitle||'已移除的组')+'」组'+(live?'':'（已不在树上）'));}
+      return parts.length?parts.join(' · '):'原在根节点';
+    }
+    function archiveItem(s,entry,kids,depth){
+      const style=colorStyle(entry.node),open=librarySelected===entry.id,held=P.maintenance(entry.node,entry.archivedAt),rule=String(entry.node.rule||entry.node.notes||'').trim();
+      const reason=String(entry.reason||'').trim(),children=kids.get(entry.id)||[],attrs='data-entry="'+esc(entry.id)+'"';
+      const search=(entry.node.title+' '+rule+' '+reason).toLowerCase();
+      return '<li class="p-arc-item'+(open?' open':'')+'" '+attrs+' data-search="'+esc(search)+'" style="--node-color:'+style.color+'">'+
+        '<button type="button" class="p-arc-card" '+attrs+' aria-expanded="'+open+'">'+
+          '<span class="p-arc-title"><strong>'+esc(entry.node.title)+'</strong>'+(children.length?'<small>'+children.length+' 个下级</small>':'')+'</span>'+
+          (rule?'<span class="p-arc-rule">'+esc(rule)+'</span>':'')+
+          '<span class="p-arc-meta"><span>累计 '+held.total+' 天</span><span>失约 '+(entry.node.failureCount||0)+' 次</span>'+'</span>'+
+        '</button>'+
+        '<div class="p-arc-more"'+(open?'':' hidden')+'>'+
+          '<dl><div><dt>归档原因</dt><dd>'+esc(reason||'未填写')+'</dd></div>'+
+          '<div><dt>归档时间</dt><dd>'+esc(archiveTime(entry.archivedAt,true))+'</dd></div>'+
+          '<div><dt>维持天数</dt><dd>本轮 '+held.current+' 天 · 累计 '+held.total+' 天</dd></div>'+
+          '<div><dt>原来位置</dt><dd>'+esc(originalPlaceText(s,entry))+'</dd></div></dl>'+
+          '<div class="p-arc-actions">'+button('恢复','restore-library',attrs,'undo','primary')+button('删除','delete-library',attrs,'','danger')+'</div>'+
+        '</div>'+
+        (children.length?'<ul class="p-arc-children">'+children.map(c=>archiveItem(s,c,kids,depth+1)).join('')+'</ul>':'')+
+      '</li>';
+    }
     function drawLibrary(body){
       if(binSizeObserver)binSizeObserver.disconnect();if(binGeometryFrame!=null){cancelAnimationFrame(binGeometryFrame);binGeometryFrame=null;}
-      const s=getState(),entries=s.policyLibrary.filter(e=>!e.deletedAt),byId=new Map(entries.map(e=>[e.id,e]));if(!byId.has(librarySelected))librarySelected=null;
-      const archivedParent=e=>e.originalParentId===undefined?e.node.parentId:e.originalParentId;
-      const resolveParents=e=>{const find=id=>entries.find(p=>p.id!==e.id&&p.node.id===id&&p.batchId===e.batchId)||entries.find(p=>p.id!==e.id&&p.node.id===id),parents=[archivedParent(e),...(e.originalAdditionalParentIds||e.node.additionalParentIds||[])].filter(Boolean).map(find).filter(Boolean);if(!parents.length){const group=find(e.originalGroupId===undefined?e.node.groupId:e.originalGroupId);if(group)parents.push(group);}return [...new Map(parents.map(p=>[p.id,p])).values()];};
-      const nodes=entries.map(e=>{const parents=resolveParents(e);return {...e.node,id:e.id,parentId:(parents[0]||{}).id||null,additionalParentIds:parents.slice(1).map(p=>p.id),groupId:null,kind:'policy',width:240,collapsed:false,cardWidthApplied:true};}),nodeMap=new Map(nodes.map(n=>[n.id,n]));
-      const visited=new Set(),visiting=new Set(),visit=n=>{if(visited.has(n.id))return;visiting.add(n.id);const safe=[];P.parentIds(n).forEach(id=>{if(visiting.has(id))return;const p=nodeMap.get(id);if(p){visit(p);safe.push(id);}});n.parentId=safe[0]||null;n.additionalParentIds=safe.slice(1);visiting.delete(n.id);visited.add(n.id);};nodes.forEach(visit);
-      const measured = new Map(nodes.map(n => [n.id,96]));
-      let positions = P.layout({...s,policies:nodes},'down',Object.fromEntries(measured)), width=320, height=220;
-      const cards = nodes.map(n => {
-        const entry = byId.get(n.id), position = positions.get(n.id), style = colorStyle(entry.node);
-        const chosen = librarySelected === entry.id, rule = entry.node.rule || entry.node.notes;
-        return '<button type="button" class="p-bin-node ' + (chosen ? 'selected' : '') + '" data-entry="' +
-          esc(entry.id) + '" aria-pressed="' + chosen + '" title="' + esc(entry.node.title) + '" style="left:' + position.x +
-          'px;top:' + position.y + 'px;--node-color:' + style.color + ';--node-fill:' + style.fill + ';--node-text:' + style.text + '">' +
-          '<strong>' + esc(entry.node.title) + '</strong>' + (rule ? '<span>' + esc(rule) + '</span>' : '') + '</button>';
-      }).join('');
-      body.innerHTML = '<section class="p-bin-page"><div class="p-section-heading"><span>' + entries.length +
-        ' 条归档</span>' + button('适应全图','bin-fit') + '</div><div class="p-bin-stage" tabindex="0" role="region" aria-label="国策库父子关系图">' +
-        '<div class="p-bin-world"><svg class="p-bin-edges" aria-hidden="true"></svg>' + cards + '</div>' +
-        (entries.length ? '' : '<div class="p-bin-empty">没有已归档的国策</div>') + '<div class="p-zoom">' +
-        ib('缩小国策库图','bin-zoom-out','','down') + '<output id="bin-zoom"></output>' + ib('放大国策库图','bin-zoom-in','','plus') +
-        '</div></div><div class="p-bin-selection">' + (entries.length ? archiveSelection(byId.get(librarySelected)) : '') + '</div></section>';
-      const stage=body.querySelector('.p-bin-stage'),world=body.querySelector('.p-bin-world');
-      const reflow=()=>{
-        if(!world.isConnected)return;world.querySelectorAll('.p-bin-node').forEach(el=>measured.set(el.dataset.entry,el.offsetHeight));
-        positions=P.layout({...s,policies:nodes},'down',Object.fromEntries(measured));
-        width=Math.max(320,...nodes.map(n=>(positions.get(n.id)||{x:0}).x+n.width+40));height=Math.max(220,...nodes.map(n=>(positions.get(n.id)||{y:0}).y+(measured.get(n.id)||96)+40));
-        world.querySelectorAll('.p-bin-node').forEach(el=>{const p=positions.get(el.dataset.entry);if(p){el.style.left=p.x+'px';el.style.top=p.y+'px';}});
-        const svg=world.querySelector('.p-bin-edges');svg.setAttribute('width',width);svg.setAttribute('height',height);svg.setAttribute('viewBox','0 0 '+width+' '+height);svg.style.width=width+'px';svg.style.height=height+'px';
-        svg.innerHTML=nodes.map(n=>P.parentIds(n).map(id=>{const parent=nodeMap.get(id);if(!parent)return '';const a={...parent,...positions.get(parent.id)},b={...n,...positions.get(n.id)};return '<path d="'+G.edgePath(a,b,p=>({width:240,height:measured.get(p.id)||96}),'tree','down')+'" fill="none" stroke="var(--muted)" stroke-width="1.6"/>';}).join('')).join('');
-      };reflow();
-
-      const apply=()=>{world.style.transform='translate('+binCamera.x+'px,'+binCamera.y+'px) scale('+binCamera.scale+')';body.querySelector('#bin-zoom').textContent=Math.round(binCamera.scale*100)+'%';};
-      const fit=()=>{const scale=Math.max(.06,Math.min(1,(stage.clientWidth-24)/width,(stage.clientHeight-54)/height));binCamera={scale,x:(stage.clientWidth-width*scale)/2,y:12};apply();};
-      const zoom=(factor,cx=stage.clientWidth/2,cy=stage.clientHeight/2)=>{const old=binCamera.scale,next=Math.max(.05,Math.min(2.5,old*factor));binCamera={scale:next,x:cx-(cx-binCamera.x)*next/old,y:cy-(cy-binCamera.y)*next/old};apply();};
-      binView={fit,zoom};if(!binCamera)fit();else apply();
-      if(typeof ResizeObserver!=='undefined'){binSizeObserver=new ResizeObserver(()=>{if(binGeometryFrame!=null)return;binGeometryFrame=requestAnimationFrame(()=>{binGeometryFrame=null;reflow();if(world.isConnected)apply();});});world.querySelectorAll('.p-bin-node').forEach(el=>binSizeObserver.observe(el));}
-
-      const binPointers = new Map();
-      let binGesture = null, lastTap = null, dragged = false;
-      function start() {
-        const [a, b] = binPointers.values();
-        if (!a) binGesture = null;
-        else if (b) binGesture = beginPinch(stage, binCamera, a, b);
-        else binGesture = { camera:{...binCamera}, x:a.x, y:a.y, touch:a.type === 'touch' };
-      }
-      stage.addEventListener('pointerdown', e => {
-        const control = e.target.closest('button');
-        if (e.button !== 0 || (control && !control.matches('.p-bin-node')) || !canTrackPointer(binPointers,e)) return;
-        if (!binPointers.size) dragged = false;
-        binPointers.set(e.pointerId,pointerPoint(e));
-        if (binPointers.size === 2) {
-          dragged = true;
-          lastTap = null;
-          binPointers.forEach((_,id) => stage.setPointerCapture(id));
-        }
-        start();
+      const s=getState(),{entries,roots,kids}=libraryForest(s);if(!entries.some(e=>e.id===librarySelected))librarySelected=null;
+      const size=root=>{let n=1;(kids.get(root.id)||[]).forEach(c=>n+=size(c));return n;};
+      const branches=roots.map(root=>{const total=size(root);
+        return '<article class="p-arc-branch">'+
+          '<header class="p-arc-branch-head"><span>'+esc(archiveTime(root.archivedAt))+' 归档</span>'+(total>1?'<span>整支 '+total+' 条</span>':'')+'<span class="p-arc-place">'+esc(originalPlaceText(s,root))+'</span></header>'+
+          '<ul class="p-arc-tree">'+archiveItem(s,root,kids,0)+'</ul></article>';}).join('');
+      body.innerHTML='<section class="p-arc-page"><div class="p-arc-head"><div><h2>国策库</h2><span>'+entries.length+' 条归档'+(roots.length&&roots.length!==entries.length?' · '+roots.length+' 支':'')+'</span></div>'+
+        (entries.length?'<label class="p-arc-search"><span class="visually-hidden">搜索国策库</span><input type="search" id="library-search" placeholder="搜索名称、规则或原因" autocomplete="off"></label>':'')+'</div>'+
+        (entries.length?'<p class="p-arc-hint">点开一条查看归档原因、维持天数，并可恢复或删除。恢复默认带上整支下级并回到原位置。</p><div class="p-arc-list">'+branches+'</div><p class="p-arc-none" hidden>没有匹配的归档国策</p>':'<div class="p-arc-empty">还没有归档的国策。<br>在国策树里打开一条国策，点「归档」即可移到这里。</div>')+'</section>';
+      const list=body.querySelector('.p-arc-list');
+      if(list)list.addEventListener('click',e=>{
+        if(e.target.closest('[data-p]'))return;const card=e.target.closest('.p-arc-card');if(!card)return;
+        const id=card.dataset.entry,next=librarySelected===id?null:id;librarySelected=next;
+        list.querySelectorAll('.p-arc-item').forEach(item=>{const open=item.dataset.entry===next;item.classList.toggle('open',open);item.querySelector(':scope>.p-arc-card').setAttribute('aria-expanded',String(open));item.querySelector(':scope>.p-arc-more').hidden=!open;});
       });
-      stage.addEventListener('pointermove', e => {
-        if (!binPointers.has(e.pointerId) || !binGesture) return;
-        binPointers.set(e.pointerId,pointerPoint(e));
-        const [a,b] = binPointers.values();
-        if (b) binCamera = cameraAfterPinch(binGesture,a,b,.05,2.5);
-        else {
-          const dx = a.x - binGesture.x, dy = a.y - binGesture.y;
-          if (!dragged && Math.hypot(dx,dy) < (binGesture.touch ? 12 : 4)) return;
-          dragged = true;
-          lastTap = null;
-          if (binGesture.touch && twoFingerPanEnabled()) return;
-          if (!stage.hasPointerCapture(e.pointerId)) stage.setPointerCapture(e.pointerId);
-          binCamera = {...binGesture.camera,x:binGesture.camera.x+dx,y:binGesture.camera.y+dy};
-        }
-        apply();
+      const search=body.querySelector('#library-search');
+      if(search)search.addEventListener('input',()=>{
+        const q=search.value.trim().toLowerCase();let shown=0;
+        body.querySelectorAll('.p-arc-branch').forEach(branch=>{const hit=!q||[...branch.querySelectorAll('.p-arc-item')].some(item=>item.dataset.search.includes(q));branch.hidden=!hit;if(hit)shown++;});
+        body.querySelector('.p-arc-none').hidden=shown>0;
       });
-      const end = e => {
-        if (!binPointers.delete(e.pointerId)) return;
-        if (e.type !== 'pointerup') { dragged = true; lastTap = null; }
-        start();
-      };
-      stage.addEventListener('pointerup',end);
-      stage.addEventListener('pointercancel',end);
-      stage.addEventListener('pointerleave',e => {
-        if (e.pointerType !== 'touch' && !stage.hasPointerCapture(e.pointerId)) end(e);
-      });
-      stage.addEventListener('lostpointercapture',e => { if (e.target === stage) end(e); });
-      stage.addEventListener('click', e => {
-        const card = e.target.closest('.p-bin-node');
-        if (!card || (dragged && e.detail > 0)) { lastTap = null; return; }
-        const entry = archivedEntry(card.dataset.entry);
-        if (!entry) return;
-        selectLibrary(entry);
-        const at = e.timeStamp;
-        const paired = lastTap?.id === entry.id && at >= lastTap.at && at - lastTap.at <= 500;
-        if (paired || e.detail >= 2 || e.detail === 0) {
-          lastTap = null;
-          showArchiveDetails(entry);
-        } else lastTap = {id:entry.id,at};
-      });
-      stage.addEventListener('dblclick', e => {
-        const card = e.target.closest('.p-bin-node');
-        if (!card || dragged || document.getElementById('dialog')?.open) return;
-        const entry = archivedEntry(card.dataset.entry);
-        if (entry) { selectLibrary(entry); showArchiveDetails(entry); }
-      });
-      stage.addEventListener('wheel', e => {
-        e.preventDefault();
-        const rect=stage.getBoundingClientRect();
-        zoom(Math.exp(-e.deltaY*.0015),e.clientX-rect.left,e.clientY-rect.top);
-      },{passive:false});
     }
     function drawInsights(body) {
       const s = getState(), m = P.insights(s), failures = new Map(); s.policyEvents.filter(e => ['violated','archived'].includes(e.type)).forEach(e => failures.set(e.originId, { title: e.title, count: (failures.get(e.originId) || { count: 0 }).count + 1 }));
@@ -528,15 +489,22 @@
       const groups = [['','不分组'],...s.policies.filter(n => n.kind === 'group')
         .map(n => [n.id,n.title + (n === oldGroup ? '（原组）' : '')])];
       const count = P.libraryBranch(s,entryId).length;
-      const scope = count > 1 ? select('范围','scope',[['one','仅这一条'],['branch','整支 · '+count+' 条']],'one') : '';
-      const restoreOptions = optionFold('位置与关系',
+      // A parent's archived children come back with it by default.
+      const scope = count > 1 ? select('范围','scope',[['branch','整支 · '+count+' 条（含下级）'],['one','仅这一条']],'branch') : '';
+      const originalText = originalPlaceText(s,entry);
+      const lost = (oldParentId && !oldParent) || (oldGroupId && !oldGroup);
+      const place = select('恢复到','place',[['original','原位置'],['custom','自选位置']],'original') +
+        '<p class="p-restore-note" data-place-note>' + esc(originalText) + (lost ? '。原来的上级或组已不在树上，这部分会放到根节点。' : '。') +
+        (count > 1 ? '下级之间的父子关系、原分组和参考线一并保留。' : '') + '</p>';
+      const custom = '<div class="p-restore-custom" hidden>' +
         select('恢复到组','groupId',groups,'') + select('前置国策','parentId',parentsFor(null),'') +
-        (scope ? '<div class="branch-restore-options" hidden>' + check('保留父子关系','keepHierarchy',false) +
+        (scope ? '<div class="branch-restore-options">' + check('保留父子关系','keepHierarchy',true) +
           check('保留原分组','keepGroups',false) + '</div>' : '') +
-        check('恢复参考线','keepReferences',false));
-      ctx.form('恢复「' + entry.node.title + '」',scope + restoreOptions,'恢复为候选',async data => {
-        const before = new Set(getState().policies.map(n => n.id)), branch = data.scope === 'branch';
-        await perform({
+        check('恢复参考线','keepReferences',false) + '</div>';
+      ctx.form('恢复「' + entry.node.title + '」',scope + place + custom +
+        '<p class="small-muted">恢复后为候选状态，需重新点亮。</p>','恢复',async data => {
+        const before = new Set(getState().policies.map(n => n.id)), branch = data.scope ? data.scope === 'branch' : false, original = data.place !== 'custom';
+        await perform(original ? {type:'policy_restore_library',entryId,branch,original:true} : {
           type:'policy_restore_library',entryId,branch,
           parentId:data.parentId || null, groupId:data.groupId || null,
           keepHierarchy:branch && data.keepHierarchy === 'on',keepGroups:branch && data.keepGroups === 'on',
@@ -551,16 +519,23 @@
         paneOpen = false;
         renderView();
         if (restored) fit(restored);
+        ctx.toast(original ? '已恢复到原位置' : '已恢复为候选');
       },'dialog');
       const form = document.querySelector('#modal-form');
+      const sync = () => {
+        const isCustom = form.elements.place.value === 'custom', branch = !form.elements.scope || form.elements.scope.value === 'branch';
+        form.querySelector('.p-restore-custom').hidden = !isCustom;
+        form.querySelector('[data-place-note]').hidden = isCustom;
+        const opts = form.querySelector('.branch-restore-options'); if (opts) opts.hidden = !branch;
+      };
+      form.elements.place.addEventListener('change', sync);
+      form.elements.scope?.addEventListener('change', sync);
       form.elements.groupId.addEventListener('change', () => {
         const group = form.elements.groupId.value || null;
         const parent = form.elements.parentId, previous = parent.value, items = parentsFor(group);
         parent.innerHTML = options(items,items.some(([item]) => item === previous) ? previous : '');
       });
-      form.elements.scope?.addEventListener('change', () => {
-        form.querySelector('.branch-restore-options').hidden = form.elements.scope.value !== 'branch';
-      });
+      sync();
     }
     function canvasMenu() {
       const n = current();
@@ -707,6 +682,7 @@
       stage.addEventListener('pointerdown', pointerDown); stage.addEventListener('pointermove', pointerMove); stage.addEventListener('pointerup', pointerUp); stage.addEventListener('pointercancel', pointerUp);
       stage.addEventListener('lostpointercapture', e => { if (e.target === stage) pointerUp(e); });
       stage.addEventListener('click',canvasClick);stage.addEventListener('dblclick',canvasDoubleClick);
+      stage.addEventListener('contextmenu', e => { if (e.target.closest('.p-node') || drag) e.preventDefault(); });
       stage.addEventListener('wheel', e => { if (e.target.closest('.p-inspector')) return; e.preventDefault(); const r = stage.getBoundingClientRect(); zoomAt(Math.exp(-e.deltaY * .0017), e.clientX - r.left, e.clientY - r.top,true); }, { passive: false });
       const map = stage.querySelector('.p-minimap'); map.addEventListener('click', e => { e.stopPropagation(); const rect = map.getBoundingClientRect(), b = bounds(), ratio = Math.min(145 / Math.max(b.w, 200), 85 / Math.max(b.h, 100)), x = (e.clientX - rect.left) * 160 / rect.width, y = (e.clientY - rect.top) * 100 / rect.height; camera.x = stage.clientWidth / 2 - (b.x + (x - 8) / ratio) * camera.scale; camera.y = stage.clientHeight / 2 - (b.y + (y - 8) / ratio) * camera.scale; applyCamera(); drawMinimap(); saveCamera(); });
     }
@@ -742,6 +718,8 @@
       };
     }
     function pointerDown(e) {
+      if (drag && !drag.ghost.isConnected) abortDrag();
+      if (drag) return;
       if (e.button != null && e.button !== 0) return;
       if (e.target.closest('[data-p],.p-minimap,.p-quick-actions') ||
           (e.pointerType !== 'touch' && e.target.closest('[data-edge-kind]'))) return;
@@ -749,6 +727,7 @@
       const stage = host.querySelector('.p-stage');
       pointers.set(e.pointerId, pointerPoint(e));
       if (pointers.size === 2) {
+        cancelHold();
         lastNodeTap = null; selectionIntent++; suppressClick = true;
         clearTimeout(interactionTimer);
         setInteracting(true);
@@ -764,8 +743,11 @@
         threshold: e.pointerType === 'touch' ? 12 : e.pointerType === 'pen' ? 8 : 4,
         camera: { ...camera }
       };
+      const card = e.target.closest('.p-node');
+      if (card && !connectMode) armHold(e, card);
     }
     function pointerMove(e) {
+      if (drag && e.pointerId === drag.pointerId) { pointers.set(e.pointerId, pointerPoint(e)); dragMove(e); return; }
       if (!pointers.has(e.pointerId) || !gesture) return;
       pointers.set(e.pointerId, pointerPoint(e));
       if (gesture.kind === 'pinch' && pointers.size >= 2) {
@@ -776,6 +758,7 @@
       }
       const dx = e.clientX - gesture.sx, dy = e.clientY - gesture.sy;
       if (!gesture.moved && Math.hypot(dx, dy) < gesture.threshold) return;
+      cancelHold();
       if (!gesture.moved) { lastNodeTap = null; selectionIntent++; }
       gesture.moved = true;
       if (gesture.kind !== 'pan') return;
@@ -785,6 +768,12 @@
       camera.x = gesture.camera.x + dx; camera.y = gesture.camera.y + dy; scheduleFrame();
     }
     function pointerUp(e) {
+      cancelHold();
+      if (drag && e.pointerId === drag.pointerId) {
+        pointers.delete(e.pointerId); gesture = null; suppressClick = true;
+        finishDrag(e.type === 'pointercancel' || e.type === 'lostpointercapture').catch(error => ctx.toast(error.message));
+        return;
+      }
       if (!pointers.delete(e.pointerId) || !gesture) return;
       const cancelled = e.type === 'pointercancel' || e.type === 'lostpointercapture';
       if (cancelled) { lastNodeTap = null; selectionIntent++; }
@@ -798,6 +787,301 @@
       try {
         if (ended.moved && interacting) finishInteraction();
       } catch (error) { ctx.toast(error.message); draw(); }
+    }
+    // ---- Long-press a card to rearrange the tree, like icons on a phone home
+    // screen. Beside a card: line up with it. Rest on a card: become its
+    // subordinate. Rest inside a group frame: join the group. Rest on empty
+    // canvas: move to the outermost level. Every target is checked by
+    // P.dropCheck, so the tree rules still decide what is allowed.
+    // Once a spot is accepted, the tree re-arranges in place: other cards slide
+    // aside and a dashed card shows where this one will land. Lifting the
+    // finger applies exactly that preview; resting at the old place undoes it.
+    const HOLD_MS = 420, DWELL = { before: 240, after: 240, child: 520, into: 620, root: 760 };
+    let hold = null, drag = null;
+    function cancelHold() { if (hold) { clearTimeout(hold.timer); hold = null; } }
+    function armHold(e, card) {
+      cancelHold();
+      if (connectMode || view !== 'tree') return;
+      hold = { id: card.dataset.id, pointerId: e.pointerId, x: e.clientX, y: e.clientY, timer: setTimeout(beginDrag, HOLD_MS) };
+    }
+    const quoted = id => '"' + String(id).replace(/["\\]/g, '\\$&') + '"';
+    const cardSelector = id => '.p-nodes .p-node[data-id=' + quoted(id) + ']';
+    const frameSelector = id => '.p-group-frame[data-id=' + quoted(id) + ']';
+    function beginDrag() {
+      const h = hold; hold = null;
+      if (!h || !host || !host.isConnected || !gesture || gesture.moved || gesture.kind === 'pinch' || pointers.size !== 1 || !pointers.has(h.pointerId)) return;
+      const stage = host.querySelector('.p-stage'), el = stage && stage.querySelector(cardSelector(h.id)), s = getState(), n = s.policies.find(p => p.id === h.id);
+      if (!el || !n) return;
+      const rect = el.getBoundingClientRect(), scale = Math.max(.42, Math.min(1, camera.scale * .86));
+      const blocked = new Set(P.descendants(s, n.id));
+      const boxes = Array.from(stage.querySelectorAll('.p-nodes .p-node')).map(card => ({ id: card.dataset.id, x: parseFloat(card.style.left) || 0, y: parseFloat(card.style.top) || 0, w: card.offsetWidth, h: card.offsetHeight, group: card.classList.contains('p-group-caption') }));
+      const frames = [...(fixedPositions.frames || new Map()).values()].map(f => ({ ...f }));
+      const ghost = el.cloneNode(true);
+      ghost.classList.remove('selected', 'drop-pending', 'drop-armed');
+      ghost.classList.add('p-drag-ghost');
+      ['tabindex', 'role', 'aria-pressed', 'aria-label', 'data-id'].forEach(name => ghost.removeAttribute(name));
+      ghost.setAttribute('aria-hidden', 'true');
+      Object.assign(ghost.style, { left: '0px', top: '0px', width: el.offsetWidth + 'px' });
+      const offsetX = (h.x - rect.left) / rect.width * el.offsetWidth, offsetY = (h.y - rect.top) / rect.height * el.offsetHeight;
+      ghost.style.transformOrigin = offsetX + 'px ' + offsetY + 'px';
+      stage.appendChild(ghost);
+      const marker = document.createElement('div'); marker.className = 'p-drop-marker'; marker.hidden = true;
+      host.querySelector('.p-world').appendChild(marker);
+      const hint = document.createElement('div'); hint.className = 'p-drag-hint'; hint.setAttribute('role', 'status');
+      hint.innerHTML = '<span></span><small></small><i></i>'; stage.appendChild(hint);
+      drag = { id: n.id, pointerId: h.pointerId, sx: h.x, sy: h.y, cx: h.x, cy: h.y, scale, offsetX, offsetY,
+        stageRect: stage.getBoundingClientRect(), base: { boxes, frames }, boxes, frames, blocked, ghost, marker, hint,
+        pending: null, committed: null, freeze: null, checks: new Map(), loop: null, moved: false };
+      // The copy starts exactly over the card, then lifts and shrinks a little.
+      const stageBox = drag.stageRect;
+      drag.ghostNow = { x: h.x - stageBox.left - offsetX, y: h.y - stageBox.top - offsetY, s: camera.scale, r: 0, lift: 0 };
+      stage.classList.add('is-dragging'); el.classList.add('drag-source');
+      blocked.forEach(id => { if (id === n.id) return; const card = stage.querySelector(cardSelector(id)); if (card) card.classList.add('drag-carried'); });
+      try { stage.setPointerCapture(h.pointerId); } catch (_) {}
+      gesture.kind = 'drag'; suppressClick = true; lastNodeTap = null; selectionIntent++;
+      try { if (navigator.vibrate) navigator.vibrate(14); } catch (_) {}
+      setInteracting(true); positionGhost(); updateDrop();
+      drag.loop = requestAnimationFrame(dragTick);
+    }
+    const reducedMotion = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    function positionGhost() {
+      // The lifted copy floats just above the finger and trails it slightly,
+      // tilting with the direction of travel; dragTick eases it each frame.
+      const d = drag, now = d.ghostNow, x = d.cx - d.stageRect.left - d.offsetX, y = d.cy - d.stageRect.top - d.offsetY;
+      d.ghostTarget = { x, y, s: d.scale, lift: 18 };
+      if (reducedMotion()) Object.assign(now, { x, y, s: d.scale, r: 0, lift: 18 });
+      renderGhost();
+    }
+    function renderGhost() {
+      const d = drag, g = d.ghostNow;
+      d.ghost.style.transform = 'translate(' + g.x.toFixed(1) + 'px,' + (g.y - g.lift).toFixed(1) + 'px) rotate(' + g.r.toFixed(2) + 'deg) scale(' + g.s.toFixed(3) + ')';
+    }
+    function easeGhost() {
+      const d = drag, g = d.ghostNow, t = d.ghostTarget;
+      if (!t || reducedMotion()) return;
+      const lastX = g.x;
+      g.x += (t.x - g.x) * .34; g.y += (t.y - g.y) * .34; g.s += (t.s - g.s) * .22; g.lift += (t.lift - g.lift) * .22;
+      const tilt = Math.max(-7, Math.min(7, (g.x - lastX) * .45));
+      g.r += (tilt - g.r) * .2;
+      renderGhost();
+    }
+    function dragMove(e) {
+      const d = drag;
+      d.cx = e.clientX; d.cy = e.clientY;
+      if (!d.moved && Math.hypot(d.cx - d.sx, d.cy - d.sy) > 6) d.moved = true;
+      positionGhost(); updateDrop();
+    }
+    function dropTarget() {
+      // Hit-testing uses what is on screen, including a previewed arrangement.
+      const d = drag, wx = (d.cx - d.stageRect.left - camera.x) / camera.scale, wy = (d.cy - d.stageRect.top - camera.y) / camera.scale;
+      const shown = d.boxes.filter(b => !b.hidden), card = shown.find(b => wx >= b.x && wx <= b.x + b.w && wy >= b.y && wy <= b.y + b.h);
+      if (card) {
+        if (card.id === d.id) return { mode: 'self', targetId: d.id };
+        const rx = (wx - card.x) / card.w, edge = card.group ? .18 : .26;
+        return { mode: rx < edge ? 'before' : rx > 1 - edge ? 'after' : card.group ? 'into' : 'child', targetId: card.id, box: card };
+      }
+      // The gap between two neighbours also means "line up here".
+      const near = shown.filter(b => b.id !== d.id && wy >= b.y && wy <= b.y + b.h)
+        .map(b => ({ b, gap: wx < b.x ? b.x - wx : wx - (b.x + b.w), side: wx < b.x ? 'before' : 'after' }))
+        .filter(o => o.gap <= 24).sort((a, b) => a.gap - b.gap)[0];
+      if (near) return { mode: near.side, targetId: near.b.id, box: near.b };
+      const frame = d.frames.filter(f => !d.blocked.has(f.id) && wx >= f.x && wx <= f.x + f.width && wy >= f.y && wy <= f.y + f.height)
+        .sort((a, b) => a.width * a.height - b.width * b.height)[0];
+      if (frame) return { mode: 'into', targetId: frame.id, frame };
+      return { mode: 'root', targetId: null };
+    }
+    function checkDrop(t) {
+      if (t.mode === 'self') return null;
+      const key = t.mode + ':' + (t.targetId || '');
+      if (!drag.checks.has(key)) {
+        const message = P.dropCheck(getState(), { id: drag.id, mode: t.mode, targetId: t.targetId });
+        drag.checks.set(key, message ? { soft: /没有变化|已经在/.test(message), text: message } : null);
+      }
+      return drag.checks.get(key);
+    }
+    function updateDrop() {
+      const d = drag, now = performance.now();
+      if (d.freeze) {
+        // Right after the tree re-arranges, keep the result until the finger
+        // moves on, so shifted cards cannot set off a chain of new targets.
+        if (Math.hypot(d.cx - d.freeze.x, d.cy - d.freeze.y) < 16 && camera.x === d.freeze.camX && camera.y === d.freeze.camY) return;
+        d.freeze = null;
+      }
+      const t = dropTarget(), key = t.mode + ':' + (t.targetId || '');
+      if (!d.pending || d.pending.key !== key) { d.pending = Object.assign(t, { key, since: now, armed: false, error: checkDrop(t) }); paintDrop(); }
+      const p = d.pending, wait = DWELL[p.mode];
+      if (wait == null || p.armed || !d.moved || now - p.since < wait) return;
+      p.armed = true;
+      if (!p.error) commitDrop(p);
+      else if (p.error.soft) commitDrop(null);
+      paintDrop();
+    }
+    function commitDrop(t) {
+      const d = drag;
+      if ((d.committed ? d.committed.key : '') === (t ? t.key : '')) return;
+      d.committed = t ? { mode: t.mode, targetId: t.targetId, key: t.key } : null;
+      showPreview(t ? P.dropPreview(getState(), { id: d.id, mode: t.mode, targetId: t.targetId }, Object.fromEntries(heights)) : null);
+      // The view follows the card being moved: its slot (or its home, when the
+      // preview is undone) settles under the finger, and the cards it pushes
+      // aside slide away around it. The canvas glides in step with the cards.
+      const slot = d.boxes.find(b => b.id === d.id && !b.hidden);
+      if (slot) {
+        const wx = (d.cx - d.stageRect.left - camera.x) / camera.scale, wy = (d.cy - d.stageRect.top - camera.y) / camera.scale;
+        const dx = wx - (slot.x + d.offsetX), dy = wy - (slot.y + d.offsetY);
+        if (Math.abs(dx) > .5 || Math.abs(dy) > .5) {
+          const world = host.querySelector('.p-world');
+          camera.x += dx * camera.scale; camera.y += dy * camera.scale;
+          world.classList.add('is-anchoring'); clearTimeout(d.anchorTimer);
+          d.anchorTimer = setTimeout(() => world.classList.remove('is-anchoring'), 520);
+          applyCamera();
+        }
+      }
+      d.freeze = { x: d.cx, y: d.cy, camX: camera.x, camY: camera.y };
+      try { if (navigator.vibrate) navigator.vibrate(t ? 10 : 6); } catch (_) {}
+    }
+    function showPreview(layout) {
+      // Slide every card and frame to where it would stand after the drop.
+      const d = drag, stage = host.querySelector('.p-stage');
+      stage.classList.toggle('is-previewing', !!layout);
+      const wx = (d.cx - d.stageRect.left - camera.x) / camera.scale, wy = (d.cy - d.stageRect.top - camera.y) / camera.scale;
+      const wave = (x, y, w, h) => reducedMotion() ? '0ms' : Math.round(Math.min(120, Math.hypot(x + w / 2 - wx, y + h / 2 - wy) * .1)) + 'ms';
+      d.boxes = d.base.boxes.map(b => {
+        const el = stage.querySelector(cardSelector(b.id)), to = layout && layout.get(b.id);
+        if (el) {
+          const shown = d.boxes.find(o => o.id === b.id) || b;
+          el.style.transitionDelay = b.id === d.id ? '0ms' : wave(shown.x, shown.y, b.w, b.h);
+          const dx = to ? to.x - b.x : 0, dy = to ? to.y - b.y : 0;
+          el.style.transform = dx || dy ? 'translate(' + dx + 'px,' + dy + 'px)' : '';
+          el.classList.toggle('preview-hidden', !!layout && !to);
+          if (b.id === d.id) el.classList.toggle('is-landing', !!to);
+        }
+        return to ? Object.assign({}, b, { x: to.x, y: to.y }) : Object.assign({}, b, { hidden: !!layout });
+      });
+      d.frames = d.base.frames.map(f => {
+        const next = (layout && layout.frames && layout.frames.get(f.id)) || f, el = stage.querySelector(frameSelector(f.id));
+        if (el) Object.assign(el.style, { transitionDelay: wave(f.x, f.y, f.width, f.height), left: next.x + 'px', top: next.y + 'px', width: next.width + 'px', height: next.height + 'px' });
+        return Object.assign({}, next);
+      });
+    }
+    function dropTitle(id) { const n = getState().policies.find(p => p.id === id); return n ? '「' + n.title + '」' : ''; }
+    function dropMessage(t, done) {
+      const name = dropTitle(t.targetId), did = done ? '已' : '';
+      if (t.mode === 'before' || t.mode === 'after') return did + '排到' + name + (t.mode === 'before' ? '前面' : '后面');
+      if (t.mode === 'child') return did + '成为' + name + '的下级';
+      if (t.mode === 'into') return did + '放进' + name;
+      return did + '移到最外层' + (done ? '' : '，作为独立的根国策');
+    }
+    function paintDrop() {
+      const d = drag, p = d.pending, c = d.committed, stage = host.querySelector('.p-stage');
+      stage.querySelectorAll('.drop-pending,.drop-armed,.drop-invalid').forEach(el => el.classList.remove('drop-pending', 'drop-armed', 'drop-invalid'));
+      stage.classList.remove('drop-root-pending', 'drop-root-armed');
+      d.marker.hidden = true; d.marker.className = 'p-drop-marker';
+      const hard = !!(p && p.error && !p.error.soft), waiting = !!(p && !p.armed && !p.error && DWELL[p.mode] != null && d.moved), same = !!(p && c && p.key === c.key);
+      if (p && (hard || waiting || same)) {
+        const state = hard ? 'drop-invalid' : same ? 'drop-armed' : 'drop-pending';
+        if (p.mode === 'before' || p.mode === 'after') {
+          if (!same) {
+            const b = p.box;
+            Object.assign(d.marker.style, { left: (p.mode === 'before' ? b.x - 22 : b.x + b.w + 16) + 'px', top: b.y + 'px', height: b.h + 'px' });
+            d.marker.hidden = false; if (hard) d.marker.classList.add('invalid');
+          }
+        } else if (p.mode === 'child' || p.mode === 'into') {
+          const card = p.mode === 'child' || p.box ? stage.querySelector(cardSelector(p.targetId)) : null, frame = p.mode === 'into' ? stage.querySelector(frameSelector(p.targetId)) : null;
+          [card, frame].forEach(el => { if (el) el.classList.add(state); });
+        } else if (p.mode === 'root' && !hard) stage.classList.add(same ? 'drop-root-armed' : 'drop-root-pending');
+      }
+      let main, sub = '', tone = '';
+      if (hard) { main = '这里不行：' + p.error.text; tone = 'invalid'; sub = c ? '松手仍放到虚线处' : '松手取消'; }
+      else if (waiting) { main = '停一下 · ' + dropMessage(p, false); sub = c ? '现在松手：放到虚线处' : ''; }
+      else if (c) { main = '松手：' + dropMessage(c, false); tone = 'armed'; sub = ''; }
+      else { main = d.moved ? '拖到卡片两侧排序，停在卡片上成为下级' : '拖动到想放的位置'; sub = d.moved ? '放回原处即可取消' : ''; }
+      const line = d.hint.querySelector('span');
+      if (line.textContent !== main) { line.textContent = main; line.classList.remove('swap'); void line.offsetWidth; line.classList.add('swap'); }
+      const small = d.hint.querySelector('small'); small.textContent = sub; small.hidden = !sub;
+      d.hint.className = 'p-drag-hint' + (tone ? ' ' + tone : '');
+      // Over its own landing box the lifted copy turns see-through.
+      d.ghost.classList.toggle('over-slot', !!(p && (p.mode === 'self' || (c && p.key === c.key))));
+      const bar = d.hint.querySelector('i');
+      bar.style.animation = 'none';
+      if (waiting) { void bar.offsetWidth; bar.style.animation = 'p-dwell ' + DWELL[p.mode] + 'ms linear forwards'; }
+    }
+    function dragTick() {
+      if (!drag) return;
+      const d = drag, r = d.stageRect, band = 46, top = 18;
+      const push = (p, lo, hi) => p < lo + band ? Math.ceil((lo + band - p) / band * top) : p > hi - band ? -Math.ceil((p - (hi - band)) / band * top) : 0;
+      // Edge panning starts only after the pointer has left the edge band once,
+      // so picking up a card near the border does not slide the canvas away.
+      const inBand = d.cx < r.left + band || d.cx > r.right - band || d.cy < r.top + band || d.cy > r.bottom - band;
+      if (!inBand) d.edgeReady = true;
+      const vx = d.edgeReady ? push(d.cx, r.left, r.right) : 0, vy = d.edgeReady ? push(d.cy, r.top, r.bottom) : 0;
+      if (vx || vy) { camera.x += vx; camera.y += vy; applyCamera(); }
+      if (vx || vy || (d.pending && !d.pending.armed)) updateDrop();
+      easeGhost();
+      d.loop = requestAnimationFrame(dragTick);
+    }
+    function resetPreview(stage) {
+      if (!stage) return;
+      stage.classList.remove('is-previewing');
+      stage.querySelectorAll('.p-nodes .p-node').forEach(el => { el.style.transitionDelay = el.style.transform && !reducedMotion() ? Math.round(Math.random() * 40) + 'ms' : '0ms'; el.style.transform = ''; el.classList.remove('preview-hidden', 'is-landing'); });
+      (fixedPositions.frames || new Map()).forEach(f => { const el = stage.querySelector(frameSelector(f.id)); if (el) Object.assign(el.style, { left: f.x + 'px', top: f.y + 'px', width: f.width + 'px', height: f.height + 'px' }); });
+    }
+    function landGhost(d, box) {
+      // Glide the lifted copy onto its final spot (or back home), then fade.
+      const g = d.ghost;
+      if (!g.isConnected || !box || reducedMotion()) { g.remove(); return; }
+      const s = camera.scale, x = camera.x + box.x * s, y = camera.y + box.y * s;
+      g.style.transition = 'transform .3s cubic-bezier(.2,.9,.3,1), opacity .2s ease .16s, box-shadow .3s ease';
+      g.classList.add('is-settling');
+      g.style.transform = 'translate(' + (x - d.offsetX + d.offsetX * s).toFixed(1) + 'px,' + (y - d.offsetY + d.offsetY * s).toFixed(1) + 'px) rotate(0deg) scale(' + s + ')';
+      g.style.opacity = '0';
+      setTimeout(() => g.remove(), 380);
+    }
+    function clearDragVisuals(d, keepPreview = false, landing = null) {
+      cancelAnimationFrame(d.loop); clearTimeout(d.anchorTimer);
+      landGhost(d, landing);
+      d.marker.remove();
+      d.hint.classList.add('is-leaving'); setTimeout(() => d.hint.remove(), 200);
+      const stage = host && host.querySelector('.p-stage'), world = host && host.querySelector('.p-world');
+      if (world) world.classList.remove('is-anchoring');
+      if (!stage) return;
+      stage.classList.remove('drop-root-pending', 'drop-root-armed');
+      stage.querySelectorAll('.drag-source,.drag-carried,.drop-pending,.drop-armed,.drop-invalid').forEach(el => el.classList.remove('drag-source', 'drag-carried', 'drop-pending', 'drop-armed', 'drop-invalid'));
+      if (!keepPreview) resetPreview(stage);
+      // Let cards slide back before the drag-only transitions switch off.
+      setTimeout(() => { if (!drag) stage.classList.remove('is-dragging'); }, keepPreview ? 0 : 600);
+    }
+    const homeBox = d => d.base.boxes.find(b => b.id === d.id);
+    function abortDrag() { cancelHold(); if (!drag) return; const d = drag; drag = null; gesture = null; pointers.delete(d.pointerId); clearDragVisuals(d, false, homeBox(d)); if (interacting) finishInteraction(); }
+    function settleFinal(d) {
+      // The pointer may have rested long enough since the last frame.
+      const p = d.pending, wait = p && DWELL[p.mode];
+      if (!p || p.armed || wait == null || !d.moved || performance.now() - p.since < wait) return;
+      if (!p.error) d.committed = { mode: p.mode, targetId: p.targetId, key: p.key };
+      else if (p.error.soft) d.committed = null;
+    }
+    async function finishDrag(cancelled) {
+      const d = drag; if (!d) return; drag = null;
+      if (!cancelled) settleFinal(d);
+      const c = cancelled || !d.moved ? null : d.committed;
+      clearDragVisuals(d, !!c, c ? d.boxes.find(b => b.id === d.id) : homeBox(d)); finishInteraction();
+      if (cancelled) return;
+      if (!d.moved) { selectNode(d.id, false, false); return; }
+      if (!c) {
+        const p = d.pending;
+        if (p && p.error && !p.error.soft) ctx.toast('没有移动：' + p.error.text);
+        else if (p && !p.armed && !p.error && DWELL[p.mode] != null) ctx.toast('停留片刻再松手才会放入，已复原');
+        return;
+      }
+      const stage = host && host.querySelector('.p-stage');
+      try {
+        await flushProperties();
+        await perform({ type: 'policy_drop', id: d.id, mode: c.mode, targetId: c.targetId }, true);
+      } catch (error) { resetPreview(stage); draw(); throw error; }
+      finally { if (stage) stage.classList.remove('is-previewing'); }
+      selectNode(d.id, false, false);
+      const placed = host && host.querySelector(cardSelector(d.id));
+      if (placed && !reducedMotion()) { placed.classList.add('just-dropped'); setTimeout(() => placed.classList.remove('just-dropped'), 1000); }
+      ctx.toast(dropMessage(c, true) + '，可撤销');
     }
     async function canvasClick(e) {
       if(e.target.closest('[data-p],.p-minimap,.p-zoom'))return;
@@ -895,6 +1179,7 @@
       const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(!blob)throw new Error('PNG生成失败，请试用SVG');await ctx.downloadFile('链序_我的国策_'+stamp+'.png',blob);
     }
     function keyboard(e){
+      if(e.key==='Escape'&&drag){e.preventDefault();abortDrag();return;}
       if(!host||!host.isConnected||view!=='tree'||document.querySelector('dialog[open]'))return;
       if(e.target.closest('input,textarea,select,button,a,summary,[contenteditable=true]'))return;
       const mod=e.ctrlKey||e.metaKey;let action='';
@@ -910,7 +1195,7 @@
     document.addEventListener('keyup', e => { if (e.code === 'Space') { space = false; if (host) { const s = host.querySelector('.p-stage'); if (s) s.classList.remove('panning'); } } });
     window.addEventListener('resize', () => { if (host && host.isConnected && view === 'tree') { clearTimeout(resizing); resizing = setTimeout(() => { scheduleGeometry();applyCamera(); drawMinimap(); }, 150); } });
     function back(){if(!host||!host.isConnected)return false;if(selectedEdge){selectedEdge=null;draw();return true;} if (connectMode) { connectMode = ''; draw(); return true; } if (paneOpen) { paneOpen = false; drawPane(); return true; } if (view !== 'tree') { view = 'tree'; renderView(); return true; } return false; }
-    function leave(){selectionIntent++;if(interacting)finishInteraction();clearTimeout(interactionTimer);if(frame!=null){cancelAnimationFrame(frame);frame=null;}minimapCache=null;if(sizeObserver)sizeObserver.disconnect();if(binSizeObserver)binSizeObserver.disconnect();if(binGeometryFrame!=null){cancelAnimationFrame(binGeometryFrame);binGeometryFrame=null;}if(geometryFrame!=null){cancelAnimationFrame(geometryFrame);geometryFrame=null;}if(lightObserver)lightObserver.disconnect();selectedEdge=null;lastNodeTap=null;gesture=null;connectMode='';paneOpen=false;pointers.clear();}
+    function leave(){abortDrag();selectionIntent++;if(interacting)finishInteraction();clearTimeout(interactionTimer);if(frame!=null){cancelAnimationFrame(frame);frame=null;}minimapCache=null;if(sizeObserver)sizeObserver.disconnect();if(binSizeObserver)binSizeObserver.disconnect();if(binGeometryFrame!=null){cancelAnimationFrame(binGeometryFrame);binGeometryFrame=null;}if(geometryFrame!=null){cancelAnimationFrame(geometryFrame);geometryFrame=null;}if(lightObserver)lightObserver.disconnect();selectedEdge=null;lastNodeTap=null;gesture=null;connectMode='';paneOpen=false;pointers.clear();}
     function reset(){leave();clearTimeout(propertyTimer); clearTimeout(cameraTimer); if (frame != null) cancelAnimationFrame(frame); gesture = null; pointers.clear(); selected = null; multi.clear(); view = 'tree'; libraryDeleted=false;librarySelected=null;binCamera=null;undoStack = []; redoStack = []; camera = null; paneOpen = false; heights.clear(); fixedPositions.clear(); }
     return { page, mount, refresh, back, reset, leave, selectNode, flush: flushProperties };
   }
