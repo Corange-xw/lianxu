@@ -1,111 +1,114 @@
 # lianxu
 
-**在一次次兑现中，建立自己的专注秩序。**
+**Build your own order of focus, one kept promise at a time.**
 
-希望大家点点stars
-lianxu（中文名“链序”）是一款完全离线、本地保存的专注与习惯管理应用，支持 Windows 和安卓。它把知乎答主 edmond 在[《如何提高自制力？》](https://www.zhihu.com/question/19888447/answer/1930799480401293785)中提出的两套自控方法做成了可以每天使用的工具：
+⭐ If lianxu helps you, please give it a star!
 
-- **链式时延协议（CTDP）**：用“神圣座位”启动专注，用“下必为例”处理例外，用“预约”降低启动难度。
-- **递归稳态迭代协议（RSIP）**：把一条条小规则（国策）组织成国策树，逐步改变生活的整体状态。
+lianxu (Chinese name 链序, "chain order") is a fully offline focus and habit app for Windows and Android. All data stays on your own devices. It turns the two self-control methods from edmond's Zhihu essay [*How to Improve Self-Control?*](https://www.zhihu.com/question/19888447/answer/1930799480401293785) (in Chinese) into a tool you can use every day:
+
+- **Chained Time-Delay Protocol (CTDP)**: a "sacred seat" starts each focus session, "precedent rules" settle every exception, and "reservations" make starting easier.
+- **Recursive Stabilization Iteration Protocol (RSIP)**: small rules ("national focuses") are organized into a focus tree that gradually shifts your whole daily routine.
 
 <p align="center">
-  <img src="docs/screenshots/home.png" width="19%" alt="首页：主链与预约链">
-  <img src="docs/screenshots/reservation.png" width="19%" alt="预约等待：本次押上的预约链">
-  <img src="docs/screenshots/policy-tree.png" width="19%" alt="国策树">
-  <img src="docs/screenshots/records-calendar.png" width="19%" alt="记录日历档案">
-  <img src="docs/screenshots/theme-orange.png" width="19%" alt="橙色主题">
+  <img src="docs/screenshots/home.png" width="19%" alt="Home: main chain and reservation chain">
+  <img src="docs/screenshots/reservation.png" width="19%" alt="Waiting reservation and what is at stake">
+  <img src="docs/screenshots/policy-tree.png" width="19%" alt="Focus tree">
+  <img src="docs/screenshots/records-calendar.png" width="19%" alt="Records calendar">
+  <img src="docs/screenshots/theme-orange.png" width="19%" alt="Orange theme">
 </p>
 
-## 下载
+The interface is currently in Chinese.
 
-到 [Releases](../../releases/latest) 下载最新版本：
+## Download
 
-| 文件 | 适用于 |
+Get the latest version from [Releases](../../releases/latest):
+
+| File | For |
 | --- | --- |
-| `lianxu_Android_版本号.apk` | 安卓 8.0 及以上（含鸿蒙兼容安卓应用的设备） |
-| `lianxu_Windows_x64_版本号.exe` | Windows 10 / 11（64 位），需要系统自带的 WebView2 运行时 |
-| `lianxu_offline_web_版本号.html` | 任何现代浏览器，双击打开即可试用 |
+| `lianxu_Android_<version>.apk` | Android 8.0 or later (including HarmonyOS devices that run Android apps) |
+| `lianxu_Windows_x64_<version>.exe` | Windows 10 / 11 (64-bit); needs the WebView2 runtime, which most systems already have |
+| `lianxu_offline_web_<version>.html` | Any modern browser; double-click to try it |
 
-三个版本功能相同。数据只保存在你自己的设备上，没有账号、没有云端、不联网上传。
+All three have the same features. There is no account, no cloud and no upload.
 
-## 能做什么
+## Features
 
-### 专注链（CTDP）
+### Focus chains (CTDP)
 
-- **主链**：触发你设定的“神圣座位”（例如“坐到书桌前，戴上耳机”）后开始一次专注，成功完成记为 #1、#2、#3……
-- **下必为例**：任务中途出现不合规的行为，要么判主链失败、清零重来，要么把这个行为记成判例，以后永久允许。判例会跨轮沿用，可以停用、恢复和删除。
-- **预约链**：按下预约，在规定时间内（默认 15 分钟，另有 2 分钟缓冲）开始任务即兑现；失约只清空预约链，主链不受影响。首页并列显示主链和预约链，预约时写明这次押上了什么。
-- **精锐链 / 普通链 / 侦查链**：对应原文的“储君继承制”和“侦查任务”。精锐链同一时间只有一条。
-- **任务群**：把多个单元组织成任务组、任务群，按顺序执行，支持一次性和可重复，以及整组预约。
-- 显示已专注的正向计时，暂停时冻结；记录实际投入，失败尝试不计入专注时长。
+- **Main chain**: trigger your "sacred seat" (for example, "sit at the desk and put on headphones") to start a session. Each success adds a link: #1, #2, #3…
+- **Precedent rules**: if something off-limits happens mid-session, either fail the chain and start again from #1, or record the behavior as a precedent that is allowed from then on. Precedents carry across rounds and can be disabled, restored or deleted.
+- **Reservation chain**: press "reserve" and start within the window (15 minutes by default, plus a 2-minute grace period). Missing it resets only the reservation chain; the main chain is untouched. The home screen shows both chains side by side, and a waiting reservation shows exactly what is at stake.
+- **Elite, ordinary and scout chains**, matching the essay's "crown-prince succession" and "scouting tasks". Only one chain can be elite at a time.
+- **Task groups**: arrange units into groups and run them in order, once or repeatedly, with group-level reservations.
+- A running timer counts focused time and freezes while paused. Only successful sessions count toward focus time.
 
-### 国策树（RSIP）
+### Focus tree (RSIP)
 
-- 用节点和连线管理国策：父子依赖决定点亮的前后顺序，上级熄灭时下级跟着回滚。
-- **国策组**：带容错名额的外框，组内熄灭数不超过容错时整组仍有效。
-- **长按拖动整理**：卡片可以拖到其他卡片旁边排序、拖到卡片上成为下级、拖进国策组或移到最外层；停稳后其他卡片会让出位置，虚线框显示落点。所有移动都遵守树的规则，例如已点亮的国策只能放在已点亮的前置下面。
-- 熄灭的国策归档进国策库，保留原因、维持天数和失约次数，可以单条或整支恢复。
-- 冻结机制（对应原文的“水密隔舱”）、可强化升级的国策、图库与 ZIP 图标导入、导出图片。
+- Parent-child links decide which focuses must be lit first; when a parent goes out, its branch rolls back.
+- **Focus groups**: frames with a tolerance budget. A group stays valid while the number of failed members stays within its tolerance.
+- **Long-press to rearrange**: drag a card beside another to reorder, onto a card to make it a sub-focus, into a group frame, or onto empty space to move it to the top level. Other cards slide aside and a dashed outline previews where it will land. Every move follows the tree's rules; for example, a lit focus can only sit under lit prerequisites.
+- Extinguished focuses are archived with their reason, days held and miss count, and can be restored singly or as a whole branch.
+- Freezing during emergencies (the essay's "watertight compartment"), upgradable focuses, an image gallery with ZIP import, and image export of the tree.
 
-### 记录
+### Records
 
-- **日历档案**：月历按每天的投入时长分深浅，标出收藏、笔记和预约失约；年视图看全年分布；点任意一天查看当天记录。
-- **列表**：原有的文字记录，支持搜索、筛选、统计。
-- 每条记录都可以编辑、写笔记、收藏；收藏单独成一个档案库。
+- **Calendar archive**: each day is shaded by focused time, with marks for favorites, notes and missed reservations. A year view shows the whole year; tap any day to see its records.
+- **List**: the full text log with search, filters and statistics.
+- Every record can be edited, annotated and favorited. Favorites have their own archive.
 
-### 其他
+### Other
 
-- 绿、蓝、橙三套主题，支持浅色、深色和跟随系统。
-- 完整备份与恢复，导出文件包含国策图片。
-- 同一 Wi-Fi 或手机热点下，手机、平板、电脑之间自动同步；不在一起时可以发送同步包。冲突时由你选择保留哪个版本。
+- Green, blue and orange themes, each in light, dark or follow-system mode.
+- Full backup and restore, including focus images.
+- Automatic sync between phone, tablet and PC on the same Wi-Fi or phone hotspot. Sync packages cover devices that are apart. You choose which version to keep when records conflict.
 
-## 快速上手
+## Getting started
 
-1. 在“任务”里新建一条链，写下它的启动标志（神圣座位）和目标时长。
-2. 回到“今日”，写下这一次的小目标，点“现在开始”；不想立刻开始时点“预约”。
-3. 中途遇到想打断的情况，点“中断判定”：判失败，或者新增允许判例。
-4. 在“国策”里从最容易做到的小规则开始，每天最多点亮一个；长按卡片可以拖动整理。
-5. 在“记录”里按日历回顾，把重要的一次专注收藏起来。
+1. In "任务" (Tasks), create a chain and write its start trigger (your sacred seat) and target duration.
+2. Back in "今日" (Today), write a small goal for this session and press "现在开始" (Start now), or "预约" (Reserve) if you are not ready yet.
+3. If something tempts you mid-session, use "中断判定" (Judge interruption): fail the chain, or add a precedent.
+4. In "国策" (Focus tree), start with the easiest small rules and light at most one per day. Long-press a card to rearrange it.
+5. In "记录" (Records), look back on the calendar and favorite the sessions that matter.
 
-## 从源码运行
+## Run from source
 
-需要 Node.js 24。在仓库目录运行：
+Requires Node.js 24. In the repository folder:
 
 ```text
 npm run dev
 ```
 
-在浏览器打开 <http://127.0.0.1:4202/>。运行 `npm test` 执行自动测试。
+Open <http://127.0.0.1:4202/>. Run `npm test` for the automated tests.
 
-## 构建
+## Build
 
-构建脚本需要 Python 3 和 Pillow。用 PowerShell 执行：
+The build script needs Python 3 and Pillow. In PowerShell:
 
 ```powershell
 python -m pip install -r requirements-build.txt
 python tools/build.py --assets-only
 ```
 
-单文件离线版输出到 `dist/`。用 `--windows-only` 或 `--android-only` 分别构建桌面程序和 APK。
+The single-file offline version is written to `dist/`. Use `--windows-only` or `--android-only` to build the desktop program or the APK.
 
-- **Windows**：使用系统自带的 .NET Framework C# 编译器。下载 [Microsoft.Web.WebView2 1.0.3537.50](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3537.50) SDK 包，放到 `native/tooling/webview2.nupkg`，或用环境变量 `LIANXU_WEBVIEW2_NUPKG` 指定路径。
-- **安卓**：使用 JDK、Android SDK 35 和 Android Gradle 构建工具 8.13.2。设置 `JAVA_HOME` 和 `ANDROID_SDK_ROOT`。脚本会在 Gradle 缓存里寻找 Builder 与 apksig，也可以用 `LIANXU_ANDROID_BUILDER_JAR`、`LIANXU_APKSIG_JAR`、`LIANXU_AAPT2`、`LIANXU_ANDROID_TMP` 指定。
-- **签名**：签名文件放在本地 `signing/`，首次构建会自动生成。要覆盖安装已有的应用，必须沿用那一版的签名文件；自己构建的 APK 不能覆盖安装 Releases 里的版本，需要先卸载。
+- **Windows**: uses the system's .NET Framework C# compiler. Download the [Microsoft.Web.WebView2 1.0.3537.50](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3537.50) SDK package and place it at `native/tooling/webview2.nupkg`, or point `LIANXU_WEBVIEW2_NUPKG` to it.
+- **Android**: uses a JDK, Android SDK 35 and Android Gradle build tools 8.13.2. Set `JAVA_HOME` and `ANDROID_SDK_ROOT`. The script looks for Builder and apksig in the Gradle cache; you can also set `LIANXU_ANDROID_BUILDER_JAR`, `LIANXU_APKSIG_JAR`, `LIANXU_AAPT2` and `LIANXU_ANDROID_TMP`.
+- **Signing**: the signing files live in a local `signing/` folder, created on the first build. To install over an existing copy you must reuse that copy's signing files, so an APK you build yourself cannot replace the one from Releases without uninstalling it first.
 
-## 项目结构
+## Project layout
 
-| 目录 | 内容 |
+| Folder | Contents |
 | --- | --- |
-| `src/` | 应用界面与全部业务逻辑（纯 HTML、CSS、JavaScript，无框架） |
-| `native/windows/` | Windows WebView2 宿主与局域网同步 |
-| `native/android/` | 安卓 WebView 宿主、文件桥与局域网同步 |
-| `tests/` | Node.js 自动测试 |
-| `tools/` | 开发服务器与构建脚本 |
+| `src/` | The whole interface and app logic (plain HTML, CSS and JavaScript, no framework) |
+| `native/windows/` | Windows WebView2 host and local-network sync |
+| `native/android/` | Android WebView host, file bridge and local-network sync |
+| `tests/` | Node.js automated tests |
+| `tools/` | Dev server and build scripts |
 
-## 致谢与许可
+## Credits and license
 
-- 方法来自知乎答主 edmond 的[《如何提高自制力？》](https://www.zhihu.com/question/19888447/answer/1930799480401293785)。原文以类似 MIT 的方式授权，要求注明原作者。链序是独立实现的工具，与原作者无关联，方法的完整论述请阅读原文。
-- “国策树”的说法借用自战略游戏中的同名概念。本仓库不包含任何游戏素材，国策图片需要用户自行导入。
-- 压缩库 [fflate](https://github.com/101arrowz/fflate) 以 MIT 许可使用，见 `src/vendor/fflate-LICENSE.txt`。Windows 版使用 Microsoft WebView2，许可见 `native/windows/WebView2_许可证.txt`。
+- The methods come from edmond's Zhihu essay [*How to Improve Self-Control?*](https://www.zhihu.com/question/19888447/answer/1930799480401293785). The essay is shared under MIT-style terms that ask for credit to the original author. lianxu is an independent implementation with no affiliation with the author; read the essay for the full reasoning behind the methods.
+- The "national focus tree" idea borrows a concept from strategy games. This repository contains no game assets; focus images are imported by each user.
+- The [fflate](https://github.com/101arrowz/fflate) compression library is used under the MIT license (see `src/vendor/fflate-LICENSE.txt`). The Windows version uses Microsoft WebView2 (see `native/windows/WebView2_许可证.txt`).
 
-链序本身以 [MIT 许可证](LICENSE) 开源。欢迎提交问题和改进。
+lianxu is open source under the [MIT License](LICENSE). Issues and improvements are welcome.
