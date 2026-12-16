@@ -128,7 +128,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--accent);outline:3px s
 
 /* ---- Chains ---- */
 .chains-page.v2,.groups-wrap{height:100%;overflow-y:auto;max-width:760px;margin:0 auto;padding-bottom:12px}
-.groups-wrap{display:flex;flex-direction:column}.groups-wrap>section{flex:1;min-height:0}
+.groups-wrap{display:flex;flex-direction:column;width:100%}.groups-wrap>section{flex:1;min-height:0}
 .list-intro{font-size:12.5px;color:var(--muted);margin:-2px 2px 10px;line-height:1.6}
 .list-filters{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
 .chip-select{width:auto;min-height:34px;padding:5px 30px 5px 12px;border-radius:999px;font-size:12.5px;background-color:var(--surface)}
@@ -505,5 +505,17 @@ dialog::backdrop{background:rgba(20,24,34,.38);backdrop-filter:blur(2px)}
 .is-tight .metric-unit{display:none}
 .is-tight .pair-text strong{-webkit-line-clamp:1}
 .focus-page.v2.is-tight,.focus-page.v2.is-tight .focus-card{gap:7px}
+.focus-page.v2.is-tight .aux-stake{margin:0;padding:7px 12px}.focus-page.v2.is-tight .aux-contract{margin:0;padding:0;gap:2px}.focus-page.v2.is-tight .aux-stake-paths{gap:1px}
 .focus-cta .button{white-space:nowrap;padding-left:10px;padding-right:10px;gap:6px}
 .focus-page.v2 #focus-task{scrollbar-width:none}.focus-page.v2 #focus-task::-webkit-scrollbar{display:none}
+
+.settings-appearance>div:first-child{grid-column:1/-1}.p-icon-grid>:not(.p-icon-tile){grid-column:1/-1}
+
+/* ---- English interface ---- */
+html[lang=en] .p-node.drag-source.is-landing::after{content:"Lands here"}
+html[lang=en]{--font:"Segoe UI Variable Text","Segoe UI",Roboto,system-ui,-apple-system,"Noto Sans SC","Microsoft YaHei",sans-serif}
+@media(max-width:385px){
+  html[lang=en] .home-pair-item{gap:4px;padding-left:8px;padding-right:8px}html[lang=en] .home-pair-item small{font-size:11px}html[lang=en] .home-pair-item em{font-size:10px}
+  html[lang=en] .goal-chips{gap:4px}html[lang=en] .goal-chip{padding-left:6px;padding-right:6px;font-size:12px}
+  html[lang=en] .focus-cta.three .button{padding-left:7px;padding-right:7px;gap:4px}
+}

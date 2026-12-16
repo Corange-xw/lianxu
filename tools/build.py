@@ -45,7 +45,7 @@ def assets():
     html = html.replace('<link rel="stylesheet" href="workflow.css">', '<style>' + (ROOT / 'src/workflow.css').read_text(encoding='utf-8') + '</style>')
     html = html.replace('<link rel="stylesheet" href="v211.css">', '<style>' + (ROOT / 'src/v211.css').read_text(encoding='utf-8') + '</style>')
     html = html.replace('<link rel="manifest" href="manifest.webmanifest">', '')
-    for name in ['legacy-core.js', 'policy-core.js', 'storage.js', 'core.js', 'importer.js', 'policy-geometry.js', 'vendor/fflate.min.js', 'policy-assets.js', 'policy-icons.js', 'policy-ui.js', 'sync-core.js', 'sync-ui.js', 'group-flow.js', 'choice-picker.js', 'app.js']:
+    for name in ['i18n-en.js', 'i18n.js', 'legacy-core.js', 'policy-core.js', 'storage.js', 'core.js', 'importer.js', 'policy-geometry.js', 'vendor/fflate.min.js', 'policy-assets.js', 'policy-icons.js', 'policy-ui.js', 'sync-core.js', 'sync-ui.js', 'group-flow.js', 'choice-picker.js', 'app.js']:
         html = html.replace('<script src="' + name + '"></script>', '<script>\n' + (ROOT / 'src' / name).read_text(encoding='utf-8').replace('</script', '<\\/script') + '\n</script>')
     (BUILD / 'index.html').write_text(html, encoding='utf-8')
     (DIST / f'链序_离线网页版_{VERSION}.html').write_text(html.replace('href="icon.svg"', 'href="data:image/svg+xml,' + (ROOT / 'src/icon.svg').read_text(encoding='utf-8').replace('#', '%23').replace('"', '%22').replace('<', '%3C').replace('>', '%3E') + '"'), encoding='utf-8')
