@@ -3,6 +3,7 @@
   else root.LianxuGroupFlow = factory();
 })(typeof globalThis === 'object' ? globalThis : this, function () {
   'use strict';
+  const T = globalThis.LianxuT || require('./i18n.js');
   function create(dialog, { save, refresh, toast }) {
     let drag = null, timer = 0, frame = 0, saving = false, suppressClick = 0;
     const items = parent => Array.from(parent.children).filter(el => el.matches('[data-flow-item]'));
@@ -59,7 +60,7 @@
       const changed = current.active && current.beforeId !== oldNext, id = current.item.dataset.flowItem, beforeId = current.beforeId;
       if (current.active) suppressClick = Date.now() + 600;
       reset(); if (!changed) return; saving = true;
-      try { await save({ type: 'place_node', nodeId: id, beforeId }); refresh(id); toast('已更新执行顺序'); }
+      try { await save({ type: 'place_node', nodeId: id, beforeId }); refresh(id); toast(T('已更新执行顺序')); }
       catch (error) { toast(error.message); } finally { saving = false; }
     });
     dialog.addEventListener('pointercancel', reset);
@@ -71,7 +72,7 @@
       const grip = e.target.closest('[data-flow-grip]');
       if (!grip || grip.disabled || saving || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
       e.preventDefault(); saving = true; const id = grip.dataset.flowGrip;
-      try { await save({ type: 'reorder_node', nodeId: id, direction: e.key === 'ArrowUp' ? -1 : 1 }); refresh(id); toast('已更新执行顺序'); }
+      try { await save({ type: 'reorder_node', nodeId: id, direction: e.key === 'ArrowUp' ? -1 : 1 }); refresh(id); toast(T('已更新执行顺序')); }
       catch (error) { toast(error.message); } finally { saving = false; }
     });
     return { reset };

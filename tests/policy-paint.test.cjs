@@ -5,7 +5,7 @@ function harness(){
  const rows=state.policies.map((n,i)=>({dataset:{id:n.id},offsetHeight:i?150+i*15:35,style:{}})),world={style:{}},frames={innerHTML:''};
  const host={querySelectorAll:()=>rows,querySelector:q=>q==='.p-stage'?{}:q==='.p-world'?world:q==='.p-group-frames'?frames:null};
  const source=fs.readFileSync(path.join(__dirname,'../src/policy-ui.js'),'utf8'),instrumented=source.replace('return { page, mount, refresh, back, reset, leave, selectNode, flush: flushProperties };','return {probe:{install:h=>host=h,layout:syncFixedLayout,bounds}};');assert.notEqual(source,instrumented);
- const root={window:{innerWidth:393,addEventListener(){}},document:{addEventListener(){}},LianxuPolicy:P,LianxuPolicyGeometry:G,LianxuStorage:{},LianxuPolicyIcons:{create:()=>({})},setTimeout,clearTimeout};vm.runInNewContext(instrumented,root);
+ const root={LianxuT:require('../src/i18n.js'),window:{innerWidth:393,addEventListener(){}},document:{addEventListener(){}},LianxuPolicy:P,LianxuPolicyGeometry:G,LianxuStorage:{},LianxuPolicyIcons:{create:()=>({})},setTimeout,clearTimeout};vm.runInNewContext(instrumented,root);
  const api=root.LianxuPolicyUI.create({getState:()=>state}),p=api.probe;p.install(host);return {p,world,rows,frames};
 }
 test('画布绘制区域覆盖国策和组框，不再依赖1px图层上的溢出内容',()=>{

@@ -120,7 +120,7 @@ test('图片随原始横竖比例调整，极端图片与背景高度有界，�
 });
 test('同一图片并发请求只读一次并共用URL，失败后可重试',async()=>{
  let reads=0,creates=0;const records=new Map([['same',{blob:{}}]]),db={close(){},transaction(){return {objectStore(){return {get(id){reads++;const req={};queueMicrotask(()=>{req.result=records.get(id);req.onsuccess();});return req;}};}};}};
- const sandbox={setTimeout,clearTimeout,queueMicrotask,URL:{createObjectURL(){return 'blob:acceptance-'+(++creates);},revokeObjectURL(){}},indexedDB:{open(){const req={result:db};queueMicrotask(()=>req.onsuccess());return req;}}};vm.createContext(sandbox);vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/storage.js'),'utf-8'),sandbox);const S=sandbox.LianxuStorage;
+ const sandbox={LianxuT:require('../src/i18n.js'),setTimeout,clearTimeout,queueMicrotask,URL:{createObjectURL(){return 'blob:acceptance-'+(++creates);},revokeObjectURL(){}},indexedDB:{open(){const req={result:db};queueMicrotask(()=>req.onsuccess());return req;}}};vm.createContext(sandbox);vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/storage.js'),'utf-8'),sandbox);const S=sandbox.LianxuStorage;
  const results=await Promise.all([S.mediaURL('same'),S.mediaURL('same'),S.mediaURL('same')]);assert.equal(new Set(results).size,1);assert.equal(reads,1);assert.equal(creates,1);
  await assert.rejects(S.mediaURL('retry'),/缺失/);records.set('retry',{blob:{}});assert.equal(await S.mediaURL('retry'),'blob:acceptance-2');assert.equal(reads,3);
 });

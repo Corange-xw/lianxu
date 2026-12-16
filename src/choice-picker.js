@@ -1,5 +1,6 @@
 (function (window) {
   'use strict';
+  const T = globalThis.LianxuT;
 
   const controls = new WeakMap();
   let active;
@@ -7,17 +8,17 @@
   function labelOf(select) {
     if (select.getAttribute('aria-label')) return select.getAttribute('aria-label');
     const label = select.labels?.[0]?.cloneNode(true);
-    if (!label) return '选择选项';
+    if (!label) return T('选择选项');
     label.querySelectorAll('select,button').forEach(element => element.remove());
-    return label.textContent.trim() || '选择选项';
+    return label.textContent.trim() || T('选择选项');
   }
 
   function update(select) {
     const control = controls.get(select);
     if (!control) return;
-    const value = select.selectedOptions[0]?.textContent.trim() || '请选择';
+    const value = select.selectedOptions[0]?.textContent.trim() || T('请选择');
     control.textContent = value;
-    control.setAttribute('aria-label', labelOf(select) + '，' + value);
+    control.setAttribute('aria-label', T`${labelOf(select)}，${value}`);
     control.disabled = select.matches(':disabled');
     control.hidden = select.hidden;
     if (select.validity.valid) control.removeAttribute('aria-invalid');
@@ -35,7 +36,7 @@
     popup.id = 'choice-picker';
     popup.className = 'choice-picker';
     popup.setAttribute('aria-labelledby', 'choice-picker-title');
-    popup.innerHTML = '<div class="dialog-header"><h2 id="choice-picker-title"></h2><button type="button" class="icon-button choice-close" aria-label="关闭选项">×</button></div><div class="choice-list"></div>';
+    popup.innerHTML = T('<div class="dialog-header"><h2 id="choice-picker-title"></h2><button type="button" class="icon-button choice-close" aria-label="关闭选项">×</button></div><div class="choice-list"></div>');
     popup.querySelector('h2').textContent = labelOf(select);
     popup.querySelector('.choice-close').addEventListener('click', close);
     const list = popup.querySelector('.choice-list');
@@ -153,7 +154,7 @@
       control.setAttribute('aria-invalid', 'true');
       control.focus();
       const error = event.target.form?.querySelector('.form-error');
-      if (error) error.textContent = '请完成「' + labelOf(event.target) + '」';
+      if (error) error.textContent = T`请完成「${labelOf(event.target)}」`;
     }, true);
   }
 
