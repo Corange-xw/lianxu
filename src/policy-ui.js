@@ -3,7 +3,7 @@
   const P = global.LianxuPolicy, S = global.LianxuStorage, G = global.LianxuPolicyGeometry;
   const esc = value => String(value == null ? '' : value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const glyphs = {
-    plus: '<path d="M12 5v14M5 12h14"/>', child: '<path d="M6 3v9h12M18 8v8m-4-4h8M6 17v4"/>', undo: '<path d="m8 4-5 5 5 5M3 9h10a7 7 0 0 1 7 7v4"/>', redo: '<path d="m16 4 5 5-5 5m5-5H11a7 7 0 0 0-7 7v4"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>', trash: '<path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13M10 11v5m4-5v5"/>', child: '<path d="M6 3v9h12M18 8v8m-4-4h8M6 17v4"/>', undo: '<path d="m8 4-5 5 5 5M3 9h10a7 7 0 0 1 7 7v4"/>', redo: '<path d="m16 4 5 5-5 5m5-5H11a7 7 0 0 0-7 7v4"/>',
     fit: '<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M8 8h8v8H8z"/>', edit: '<path d="m4 16-1 5 5-1L20 8l-4-4L4 16Zm10-10 4 4"/>', close: '<path d="m6 6 12 12M6 18 18 6"/>',
     more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>', image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="2"/><path d="m3 17 6-6 5 5 3-3 4 4"/>',
     folder: '<path d="M3 6h7l2 2h9v12H3V6Z"/>', link: '<path d="m10 14 4-4m-6 6-2 2a4 4 0 0 1-6-6l4-4m12 0 2-2a4 4 0 1 1 6 6l-4 4"/>', check: '<path d="m5 12 4 4L19 6"/>',
@@ -33,18 +33,88 @@
     const mobile = () => window.innerWidth <= 800;
     const attr = id => 'data-id="' + esc(id) + '"';
     const dt = at => ctx.dateTime(at);
+    // ---- 2.11 cultivation bar: 修为 from lit policies, 历练 from reviewed losses ----
+    const REALM_COLORS = ['#9aa3b2', '#22c79a', '#14b8a6', '#e0a63a', '#3b82f6', '#8b5cf6', '#4f46e5', '#e5484d', '#f2a93b', '#3a3f4f'];
+    const chuuni = () => getState().settings.levelStyle === 'realm';
+    const lossValue = e => e.type === 'reinforcement_used' ? Math.max(0, (e.from || 0) - (e.to || 0)) : Number.isFinite(e.lost) ? e.lost : (e.affected || []).length || 1;
+    function medal(c, size = 34) {
+      const col = REALM_COLORS[c.realm] || REALM_COLORS[0], mark = chuuni() ? P.REALMS[c.realm][0] : c.realm ? String(c.realm) : '·', id = 'medal-' + c.realm + '-' + size;
+      return '<svg class="medal" style="width:' + size + 'px;height:' + size + 'px" width="' + size + '" height="' + size + '" viewBox="0 0 40 40" aria-hidden="true"><defs><radialGradient id="' + id + '" cx="34%" cy="28%" r="78%"><stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset=".38" stop-color="' + col + '"/><stop offset="1" stop-color="' + col + '" stop-opacity=".82"/></radialGradient></defs><circle cx="20" cy="20" r="18.5" fill="url(#' + id + ')"/><circle cx="20" cy="20" r="14.6" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="1.1"/>' + (c.realm >= 4 ? '<path d="M20 3.6l1.4 2.6 2.9.4-2.1 2 .5 2.9-2.7-1.4-2.7 1.4.5-2.9-2.1-2 2.9-.4z" fill="#fff" fill-opacity=".9"/>' : '') + '<text x="20" y="25.4" text-anchor="middle" font-size="' + (chuuni() ? 14.5 : 16) + '" font-weight="800" fill="#fff" font-family="inherit">' + mark + '</text></svg>';
+    }
+    const cultLabel = c => chuuni() ? c.label : c.value <= 0 ? '未入段' : c.dan;
+    const trialRank = c => c.trialRank, pts = n => String(Number(n.toFixed(2)));
+    const trialLabel = c => chuuni() ? '历练 · ' + c.trialName : '历练 ' + (trialRank(c) + 1) + ' 级';
+    function cultivationBar() {
+      const c = P.cultivation(getState()), fresh = c.pending.filter(l => Date.now() - l.at < 7 * 864e5);
+      return '<button type="button" class="cult-bar" data-p="cultivation" aria-label="' + esc((chuuni() ? '修为：' : '段位：') + cultLabel(c) + ' ' + pts(c.current) + '/10；' + trialLabel(c) + ' ' + pts(c.trialCurrent) + '/10') + '">' + medal(c) +
+        '<span class="cult-main"><span class="cult-line"><b>' + esc(cultLabel(c)) + '</b><small>' + pts(c.current) + '/10</small></span><i class="cult-track"><i style="width:' + Math.round(c.progress * 100) + '%"></i></i></span>' +
+        '<span class="cult-main trial"><span class="cult-line"><b>' + esc(trialLabel(c)) + '</b><small>' + pts(c.trialCurrent) + '/10</small></span><i class="cult-track trial"><i style="width:' + c.trialCurrent * 10 + '%"></i></i></span>' +
+        (fresh.length ? '<span class="cult-dot" title="最近 7 天有 ' + fresh.length + ' 条熄灭还没写复盘">' + fresh.length + '</span>' : '') + '</button>';
+    }
+    function paintCultivation() { const el = host && host.querySelector('#policy-cultivation'); if (!el) return; const html = cultivationBar(); if (el.innerHTML !== html) el.innerHTML = html; }
+    function cultivationDialog() {
+      const s = getState(), c = P.cultivation(s), owned = P.ownedPolicies(s), unit = chuuni() ? '修为' : '积分', step = chuuni() ? '大境界' : '段位', names = { activated: '点亮', reinforced: '强化', violated: '熄灭', reinforcement_used: '消耗强化' };
+      const recent = s.policyEvents.filter(e => names[e.type] && owned(e)).sort((a, b) => b.at - a.at).slice(0, 8).map(e => { const d = ['violated', 'reinforcement_used'].includes(e.type) ? -lossValue(e) : 1; return '<li><b class="' + (d < 0 ? 'neg' : 'pos') + '">' + (d > 0 ? '+' : '') + d + '</b><span>' + names[e.type] + '【' + esc(e.title) + '】</span><small>' + dt(e.at) + '</small></li>'; }).join('');
+      const act = (what, id, label, glyph) => '<button type="button" class="icon-button' + (what === 'remove' ? ' cult-remove' : '') + '" data-cult="' + what + '" data-id="' + esc(id) + '" aria-label="' + esc(label) + '" title="' + esc(label) + '">' + icon(glyph) + '</button>';
+      const pending = c.pending.map(l => '<li><span><b>' + esc(l.title) + '</b><small>' + dt(l.at) + ' · 失去 ' + l.lost + ' 点</small></span><button type="button" class="button small" data-cult="review" data-id="' + esc(l.id) + '">写复盘 +' + l.lost + '</button>' + act('remove', l.id, '不复盘「' + l.title + '」，从列表删除', 'trash') + '</li>').join('');
+      const reviewed = c.losses.filter(l => l.review).map(l => '<li><span><b>' + esc(l.title) + '</b><small class="cult-when">' + dt(l.at) + ' · 历练 +' + l.lost + '</small><small class="cult-note">' + esc(l.review) + '</small></span>' + act('review', l.id, '编辑「' + l.title + '」的复盘', 'edit') + act('remove', l.id, '删除「' + l.title + '」的复盘', 'trash') + '</li>').join('');
+      const next = c.value <= 0 ? '点亮第一条国策，' + (chuuni() ? '从凡人踏入练气' : '进入初段') : c.realm >= P.REALMS.length - 1 ? '已到最高' + step : c.current >= 10 ? '再多一点就进入下一个' + step : '再 ' + pts(10 - c.current) + ' 点进入下一个' + step;
+      const daily = c.daily ? '<p class="cult-daily"><b>每天 +' + pts(c.daily / 100) + '</b><span>' + c.daily + ' 条国策持续点亮，每条每天让' + unit + '和历练各 +0.01</span></p>' : '';
+      ctx.showDialog(chuuni() ? '修为' : '段位',
+        '<div class="cult-hero">' + medal(c, 64) + '<div><strong>' + esc(cultLabel(c)) + '</strong><span>' + unit + ' ' + pts(c.value) + ' · ' + next + '</span><i class="cult-track big"><i style="width:' + Math.round(c.progress * 100) + '%"></i></i></div></div>' +
+        '<div class="cult-trial"><div><strong>' + esc(trialLabel(c)) + '</strong><span>' + pts(c.trialCurrent) + ' / 10 · 累计 ' + pts(c.trial) + ' 点</span></div><i class="cult-track trial big"><i style="width:' + c.trialCurrent * 10 + '%"></i></i></div>' + daily +
+        (pending ? '<section class="cult-section"><h3>待复盘 <small>写下这次是怎么发生的，失去的点数会变成历练；不想写的可以删掉</small></h3><ul class="cult-list">' + pending + '</ul></section>' : '') +
+        (reviewed ? '<section class="cult-section"><h3>复盘笔记</h3><ul class="cult-list">' + reviewed + '</ul></section>' : '') +
+        (c.hidden ? '<p class="cult-hidden">已删除 ' + c.hidden + ' 条复盘 <button type="button" class="link-button" data-cult="restore">恢复</button></p>' : '') +
+        (recent ? '<section class="cult-section"><h3>最近变化</h3><ul class="cult-changes">' + recent + '</ul></section>' : '') +
+        '<details class="cult-rules"><summary>' + (chuuni() ? '修为和境界' : '段位') + '怎么算</summary><p>每点亮一条国策 +1，每强化一级 +1；持续点亮的国策，每条每天再 +0.01。熄灭时，这条国策和跟着熄灭的下级，连同本轮按天累积的部分一起扣回。每满 10 点进入下一' + (chuuni() ? '个大境界（凡人 · 练气 · 筑基 · 金丹 · 元婴 · 化神 · 炼虚 · 合体 · 大乘 · 渡劫），境界内分初期、中期、后期、巅峰。' : '段，从初段到九段。') + '</p><p>历练来自两处：每条国策每点亮一天 +0.01，熄灭后也不扣；为一次熄灭写复盘，失去的点数会等量变成历练。删除复盘会收回它给的历练，永久删除国策会一并去掉它按天累积的历练。</p></details>' +
+        '<label class="cult-switch"><input type="checkbox" data-cult="style" ' + (chuuni() ? 'checked' : '') + '><span><b>中二模式</b><small>开启显示修仙境界，关闭显示段位；两种风格规则完全相同</small></span></label>', null, false, 'dialog');
+      const box = document.getElementById('dialog');
+      const run = async (action, message) => { const top = box.scrollTop; try { await perform(action); paintCultivation(); cultivationDialog(); box.scrollTop = top; ctx.toast(message); } catch (error) { ctx.toast(error.message); } };
+      box.querySelectorAll('[data-cult="review"]').forEach(b => b.addEventListener('click', () => reviewForm(b.dataset.id)));
+      box.querySelectorAll('[data-cult="remove"]').forEach(b => b.addEventListener('click', () => run({ type: 'policy_review_hide', eventId: b.dataset.id, hidden: true }, '已删除，可在复盘列表下方恢复')));
+      const back = box.querySelector('[data-cult="restore"]'); if (back) back.addEventListener('click', () => run({ type: 'policy_review_hide', all: true, hidden: false }, '已恢复删除的复盘'));
+      const sw = box.querySelector('[data-cult="style"]');
+      if (sw) sw.addEventListener('change', async () => { try { await ctx.commit({ type: 'settings', levelStyle: sw.checked ? 'realm' : 'dan' }); paintCultivation(); cultivationDialog(); } catch (error) { ctx.toast(error.message); } });
+    }
+    function reviewForm(eventId, fresh = false) {
+      const e = getState().policyEvents.find(x => x.id === eventId); if (!e) return;
+      const lost = lossValue(e), had = !!e.review;
+      ctx.form((fresh ? '熄灭了「' : '复盘「') + e.title + '」',
+        '<p class="small-muted">' + (fresh ? '别怕，熄灭说明它在当前的生活状态下还不够“自然”。' : '') + (had ? '改完保存即可；清空内容会收回这条给的 ' + lost + ' 点历练。' : '写下这次是怎么发生的、通常在什么场景下重复出现。保存后，失去的 ' + lost + ' 点会变成历练。') + '</p>' +
+        area('复盘笔记', 'text', e.review || '', 'rows="5" maxlength="2000" placeholder="这次问题是怎么发生的？它通常在什么场景下重复出现？下次准备用什么国策挡住它？"'),
+        had ? '保存复盘' : '保存，领取 ' + lost + ' 点历练', async d => {
+          const text = (d.text || '').trim();
+          await perform({ type: 'policy_review', eventId, text }); paintCultivation();
+          if (fresh) ctx.closeDialog(); else cultivationDialog();
+          ctx.toast(text ? had ? '复盘已更新' : '历练 +' + lost : '已清空复盘');
+        }, 'dialog');
+    }
     function page() {
-      return '<section id="policy-root" class="policy-page"><nav class="policy-tabs" aria-label="国策视图">' + [['tree', '国策树'], ['library', '国策库'], ['icons', '图库']].map(([key, name]) => button(name, 'view', 'data-view="' + key + '" aria-pressed="' + (view === key) + '"')).join('') + button(['insights','links','settings'].includes(view) ? ({ insights:'统计', links:'任务联动', settings:'国策设置' }[view]) : '更多', 'more-views', '', 'more') + '</nav><div id="policy-content" class="policy-content"></div><input id="policy-image-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden></section>';
+      return '<section id="policy-root" class="policy-page"><div class="policy-head"><h1>国策</h1><div id="policy-cultivation"></div></div><nav class="policy-tabs" aria-label="国策视图">' + [['tree', '国策树'], ['library', '国策库'], ['icons', '图库']].map(([key, name]) => button(name, 'view', 'data-view="' + key + '" aria-pressed="' + (view === key) + '"')).join('') + button(['insights','links','settings'].includes(view) ? ({ insights:'统计', links:'任务联动', settings:'国策设置' }[view]) : '更多', 'more-views', '', 'more') + '</nav><div id="policy-content" class="policy-content"></div><input id="policy-image-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden></section>';
+    }
+    // 2.11: returning to the tree with unchanged data reuses the canvas that
+    // was already laid out instead of rebuilding and measuring every card.
+    let keptRoot = null, keptKey = '';
+    const pageKey = () => { const s = getState(), d = document.documentElement.dataset; return [s.revision, d.theme, d.palette, window.innerWidth, window.innerHeight, s.settings.levelStyle, search].join('|'); };
+    function revive() {
+      const container = host.querySelector('.p-nodes'), stage = host.querySelector('.p-stage'); if (!container || !stage) return false;
+      if (typeof ResizeObserver !== 'undefined') { sizeObserver = new ResizeObserver(() => scheduleGeometry()); container.querySelectorAll('.p-node').forEach(el => sizeObserver.observe(el)); }
+      if (typeof IntersectionObserver !== 'undefined') { deferredLights.clear(); lightObserver = new IntersectionObserver(entries => entries.forEach(entry => { if (interacting) deferredLights.set(entry.target, entry.isIntersecting); else entry.target.classList.toggle('light-visible', entry.isIntersecting); }), { root: stage }); container.querySelectorAll('.is-lit').forEach(el => lightObserver.observe(el)); }
+      host.classList.toggle('motion-paused', document.hidden); applyCamera(); drawPane(); updateToolbar(); drawMinimap(); return true;
     }
     function mount() {
       if (rootEvents) rootEvents.abort();
       abortDrag();
       host = document.getElementById('policy-root'); if (!host) return;
-      if (sourceCreatedAt !== getState().createdAt) { selected = null; multi.clear(); undoStack = []; redoStack = []; camera = null; sourceCreatedAt = getState().createdAt;librarySelected=null;binCamera=null; }
+      if (sourceCreatedAt !== getState().createdAt) { selected = null; multi.clear(); undoStack = []; redoStack = []; camera = null; sourceCreatedAt = getState().createdAt;librarySelected=null;binCamera=null;keptRoot=null; }
       if (!camera) camera = Object.assign({}, getState().policySettings.camera);
+      const reuse = !!keptRoot && keptKey === pageKey() && view === 'tree';
+      if (reuse) { host.replaceWith(keptRoot); host = keptRoot; }
+      keptRoot = null;
       rootEvents = new AbortController(); const opts = { signal: rootEvents.signal };
       host.addEventListener('click', onClick, opts); host.addEventListener('change', onChange, opts); host.addEventListener('submit', onSubmit, opts); host.addEventListener('input', onInput, opts);
-      host.addEventListener('paste', onPaste, opts); renderView();
+      host.addEventListener('paste', onPaste, opts); if (!(reuse && revive())) renderView(); paintCultivation();
     }
     async function perform(action, edit = false, keepForm = false) {
       const snapshot = edit ? P.editorSnapshot(getState()) : null;
@@ -58,7 +128,8 @@
       // Android resumes the WebView before/after delivering its file chooser result.
       // Replacing this DOM here destroys the pending file input and its change handler.
       if (keepForm && view === 'icons' && host.querySelector('.p-icons-page')) return;
-      if (view === 'tree' && host.querySelector('.p-stage')) { draw(); if (!keepForm) drawPane(); else { const title = host.querySelector('.p-inspector-head strong'), n = current(); if (title && n) title.textContent = n.title; updateLiveInfo(); } updateToolbar(); }
+      paintCultivation();
+      if (view === 'tree' && host.querySelector('.p-stage')) { drawSlot(); draw(); if (!keepForm) drawPane(); else { const title = host.querySelector('.p-inspector-head strong'), n = current(); if (title && n) title.textContent = n.title; updateLiveInfo(); } updateToolbar(); }
       else renderView();
     }
     function renderView() {
@@ -68,8 +139,8 @@
       const body = host.querySelector('#policy-content');
       if(view!=='tree'){if(interacting)finishInteraction();if(lightObserver)lightObserver.disconnect();if(sizeObserver)sizeObserver.disconnect();}
       if (view === 'tree') {
-        body.innerHTML = '<div class="p-toolbar"><div class="p-create-tools">' + button('新国策', 'add', '', 'plus', 'primary') + button('下级','child','aria-label="添加下级国策"','child') + ib('更多画布操作', 'menu', '', 'more') + '</div><label class="p-search">' + icon('search') + '<input type="search" id="policy-search" aria-label="搜索国策" placeholder="搜索国策" value="' + esc(search) + '"></label><div class="p-view-tools">' + ib('撤销编辑', 'undo', '', 'undo') + ib('重做编辑', 'redo', '', 'redo') + ib('适应全图', 'fit', '', 'fit') + ib('编辑节点属性', 'properties', '', 'edit') + '</div></div><div class="p-workspace"><div class="p-stage" tabindex="0" role="region" aria-label="国策思维导图"><div class="p-world"><div class="p-group-frames"></div><svg class="p-edges" aria-hidden="true"></svg><div class="p-nodes"></div></div><div class="p-canvas-message"></div><div class="p-zoom">' + ib('缩小画布', 'zoom-out', '', 'down') + '<output id="policy-zoom">100%</output>' + ib('放大画布', 'zoom-in', '', 'plus') + '</div><svg class="p-minimap" role="img" aria-label="导图缩略导航" viewBox="0 0 160 100"></svg><div class="p-quick-actions"></div></div><aside class="p-inspector" aria-label="节点属性"></aside></div><div class="p-statusbar"><span id="policy-selection-status"></span><span id="policy-save-status" role="status">已保存在本机</span></div>';
-        bindGestures(); draw(); drawPane(); updateToolbar();
+        body.innerHTML = '<div class="p-toolbar"><div class="p-create-tools">' + button('新国策', 'add', '', 'plus', 'primary') + button('国策库','slot','aria-pressed="' + slotOpen + '" aria-label="打开国策库卡槽"','archive') + button('下级','child','aria-label="添加下级国策"','child') + ib('更多画布操作', 'menu', '', 'more') + '</div><label class="p-search">' + icon('search') + '<input type="search" id="policy-search" aria-label="搜索国策" placeholder="搜索国策" value="' + esc(search) + '"></label><div class="p-view-tools">' + ib('撤销编辑', 'undo', '', 'undo') + ib('重做编辑', 'redo', '', 'redo') + ib('适应全图', 'fit', '', 'fit') + ib('编辑节点属性', 'properties', '', 'edit') + '</div></div><div class="p-workspace"><div class="p-stage" tabindex="0" role="region" aria-label="国策思维导图"><div class="p-world"><div class="p-group-frames"></div><svg class="p-edges" aria-hidden="true"></svg><div class="p-nodes"></div></div><div class="p-canvas-message"></div><div class="p-zoom">' + ib('缩小画布', 'zoom-out', '', 'down') + '<output id="policy-zoom">100%</output>' + ib('放大画布', 'zoom-in', '', 'plus') + '</div><svg class="p-minimap" role="img" aria-label="导图缩略导航" viewBox="0 0 160 100"></svg><div class="p-quick-actions"></div></div><aside class="p-inspector" aria-label="节点属性"></aside></div><div class="p-statusbar"><span id="policy-selection-status"></span><span id="policy-save-status" role="status">已保存在本机</span></div>';
+        bindGestures(); draw(); drawPane(); updateToolbar(); drawSlot();
       } else if (view === 'library') drawLibrary(body);
       else if(view==='icons')iconsUI.render(body);
       else if (view === 'insights') drawInsights(body);
@@ -334,7 +405,145 @@
         (children.length?'<ul class="p-arc-children">'+children.map(c=>archiveItem(s,c,kids,depth+1)).join('')+'</ul>':'')+
       '</li>';
     }
-    function drawLibrary(body){
+    // ---- 2.11 library as a card slot: browse every policy as a card, and drag
+    // archived ones from a slot under the canvas straight back onto the tree ----
+    let libraryMode = 'cards', libraryFilter = 'all', slotOpen = false, slotDrag = null;
+    const libEntries = s => s.policyLibrary.filter(e => !e.deletedAt).sort((a, b) => b.archivedAt - a.archivedAt);
+    function cardMark(n) {
+      const media = n.imageIds && n.imageIds[0];
+      return '<span class="lib-mark" style="--node-color:' + P.getColor(getState(), n) + '">' + (media ? '<img data-media="' + esc(media) + '" alt="">' : icon(n.kind === 'group' ? 'folder' : 'star')) + '</span>';
+    }
+    function libraryCard(entry) {
+      const n = entry.node, rule = String(n.rule || n.notes || '').trim(), held = P.maintenance(n, entry.archivedAt), branch = P.libraryBranch(getState(), entry.id).length;
+      return '<button type="button" class="lib-card off-tree" data-lib="entry" data-entry="' + esc(entry.id) + '" data-search="' + esc((n.title + ' ' + rule + ' ' + (entry.reason || '')).toLowerCase()) + '" style="--node-color:' + P.getColor(getState(), n) + '">' +
+        '<span class="lib-top">' + cardMark(n) + '<span class="lib-tag off">还没上树</span></span><strong>' + esc(n.title) + '</strong>' + (rule ? '<span class="lib-rule">' + esc(rule) + '</span>' : '') +
+        '<span class="lib-meta">累计 ' + held.total + ' 天 · 失约 ' + (n.failureCount || 0) + ' 次' + (branch > 1 ? ' · 连同 ' + (branch - 1) + ' 个下级' : '') + '</span></button>';
+    }
+    function treeCard(n) {
+      const rule = String(n.rule || '').trim(), held = P.maintenance(n), label = n.status === 'active' ? '已点亮' : n.status === 'frozen' ? '暂停' : stateNames[n.status];
+      return '<button type="button" class="lib-card on-tree state-' + n.status + '" data-lib="node" data-id="' + esc(n.id) + '" data-search="' + esc((n.title + ' ' + rule).toLowerCase()) + '" style="--node-color:' + P.getColor(getState(), n) + '">' +
+        '<span class="lib-top">' + cardMark(n) + '<span class="lib-tag on">' + esc(label) + '</span></span><strong>' + esc(n.title) + '</strong>' + (rule ? '<span class="lib-rule">' + esc(rule) + '</span>' : '') +
+        '<span class="lib-meta">在国策树上' + (['active', 'frozen'].includes(n.status) ? ' · ' + held.current + ' 天' : '') + (n.reinforcement ? ' · 强化 +' + n.reinforcement : '') + '</span></button>';
+    }
+    function drawLibrary(body) {
+      if (libraryMode === 'outline') return drawLibraryOutline(body);
+      const s = getState(), entries = libEntries(s), onTree = s.policies.filter(n => n.kind === 'policy');
+      const cards = (libraryFilter === 'tree' ? [] : entries.map(libraryCard)).concat(libraryFilter === 'off' ? [] : onTree.map(treeCard));
+      const chip = (key, label, count) => '<button type="button" class="lib-chip" data-p="lib-filter" data-filter="' + key + '" aria-pressed="' + (libraryFilter === key) + '">' + label + ' <small>' + count + '</small></button>';
+      body.innerHTML = '<section class="lib-page"><div class="lib-head"><div><h2>国策库</h2><span>' + (entries.length + onTree.length) + ' 项国策</span></div><div class="lib-modes" role="radiogroup" aria-label="显示方式">' +
+        [['cards', '卡片'], ['outline', '归档关系']].map(([k, n]) => '<button type="button" role="radio" data-p="lib-mode" data-mode="' + k + '" aria-checked="' + (libraryMode === k) + '">' + n + '</button>').join('') + '</div></div>' +
+        '<label class="lib-search">' + icon('search') + '<input type="search" id="library-card-search" placeholder="搜索名称、规则或归档原因" autocomplete="off"></label>' +
+        '<div class="lib-chips">' + chip('all', '全部', entries.length + onTree.length) + chip('off', '还没上树', entries.length) + chip('tree', '在树上', onTree.length) + '</div>' +
+        (cards.length ? '<div class="lib-grid">' + cards.join('') + '</div><p class="lib-none" hidden>没有匹配的国策</p>' : '<div class="p-arc-empty">' + (libraryFilter === 'off' ? '国策库里的国策都已经上树了。' : '还没有国策。') + '</div>') +
+        (entries.length ? '<p class="lib-hint">在国策树页点「国策库」打开卡槽，把还没上树的国策直接拖到树上。</p>' : '') + '</section>';
+      hydrateImages(body);
+      const grid = body.querySelector('.lib-grid');
+      if (grid) grid.addEventListener('click', e => { const card = e.target.closest('.lib-card'); if (!card) return; if (card.dataset.lib === 'entry') libraryCardDialog(card.dataset.entry); else showOnTree(card.dataset.id); });
+      const search = body.querySelector('#library-card-search');
+      if (search) search.addEventListener('input', () => { const q = search.value.trim().toLowerCase(); let shown = 0; body.querySelectorAll('.lib-card').forEach(c => { const hit = !q || c.dataset.search.includes(q); c.hidden = !hit; if (hit) shown++; }); const none = body.querySelector('.lib-none'); if (none) none.hidden = shown > 0; });
+    }
+    function showOnTree(id) {
+      view = 'tree'; renderView(); paintCultivation();
+      const n = getState().policies.find(x => x.id === id); if (!n) return;
+      selectNode(id, false, false); requestAnimationFrame(() => centerOn(n));
+    }
+    function libraryCardDialog(entryId) {
+      const entry = archivedEntry(entryId); if (!entry) return;
+      const held = P.maintenance(entry.node, entry.archivedAt), rule = String(entry.node.rule || '').trim();
+      ctx.showDialog(entry.node.title, (rule ? '<p class="lib-dialog-rule">' + esc(rule) + '</p>' : '') + '<dl class="archive-details">' +
+        '<div><dt>归档原因</dt><dd class="archive-reason">' + esc(String(entry.reason || '').trim() || '未填写') + '</dd></div>' +
+        '<div><dt>归档时间</dt><dd>' + esc(archiveTime(entry.archivedAt, true)) + '</dd></div>' +
+        '<div><dt>维持记录</dt><dd>本轮 ' + held.current + ' 天 · 累计 ' + held.total + ' 天</dd></div>' +
+        '<div><dt>失约次数</dt><dd>' + (entry.node.failureCount || 0) + ' 次</dd></div>' +
+        '<div><dt>原来位置</dt><dd>' + esc(originalPlaceText(getState(), entry)) + '</dd></div></dl>' +
+        '<div class="dialog-actions"><button type="button" class="button danger" data-libdlg="delete">删除</button><button type="button" class="button" data-libdlg="slot">去树上拖放</button><button type="button" class="button primary" data-libdlg="restore">恢复…</button></div>', null, false, 'dialog');
+      const box = document.getElementById('dialog');
+      box.querySelectorAll('[data-libdlg]').forEach(b => b.addEventListener('click', async () => {
+        try {
+          const what = b.dataset.libdlg;
+          if (what === 'restore') restoreLibrary(entryId);
+          else if (what === 'delete') await actionByName('delete-library', { dataset: { entry: entryId } });
+          else { ctx.closeDialog(); slotOpen = true; view = 'tree'; renderView(); paintCultivation(); }
+        } catch (error) { ctx.toast(error.message); }
+      }));
+    }
+    function drawSlot() {
+      const stage = host && host.querySelector('.p-stage'), workspace = host && host.querySelector('.p-workspace'); if (!workspace) return;
+      let slot = workspace.querySelector('.p-slot');
+      const toggle = host.querySelector('[data-p="slot"]'); if (toggle) toggle.setAttribute('aria-pressed', String(slotOpen));
+      const open = slotOpen && view === 'tree';
+      if (stage && stage.classList) stage.classList.toggle('has-slot', open); if (workspace.classList) workspace.classList.toggle('has-slot', open);
+      if (!open) { if (slot && typeof slot.remove === 'function') slot.remove(); return; }
+      const entries = libEntries(getState());
+      const html = '<div class="p-slot-head"><strong>国策库 · 还没上树 <small>' + entries.length + '</small></strong><span>按住卡片拖到国策上=挂到它下面，拖到空白处=作为根节点</span>' + ib('收起国策库', 'slot', '', 'close') + '</div>' +
+        (entries.length ? '<div class="p-slot-cards">' + entries.map(e => { const n = e.node, branch = P.libraryBranch(getState(), e.id).length; return '<div class="slot-card" role="button" tabindex="0" data-entry="' + esc(e.id) + '" style="--node-color:' + P.getColor(getState(), n) + '" aria-label="' + esc(n.title) + '：按住拖到树上，点按查看">' + cardMark(n) + '<strong>' + esc(n.title) + '</strong><small>' + (branch > 1 ? '连同 ' + (branch - 1) + ' 个下级' : '累计 ' + P.maintenance(n, e.archivedAt).total + ' 天') + '</small></div>'; }).join('') + '</div>' : '<p class="p-slot-empty">国策库里的国策都已经上树了</p>');
+      if (!slot) { slot = document.createElement('div'); slot.className = 'p-slot'; workspace.appendChild(slot); bindSlot(slot); }
+      slot.innerHTML = html; hydrateImages(slot);
+    }
+    function bindSlot(slot) {
+      slot.addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) { e.stopPropagation(); actionByName(b.dataset.p, b).catch(error => ctx.toast(error.message)); } });
+      slot.addEventListener('keydown', e => { const card = e.target.closest('.slot-card'); if (card && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); libraryCardDialog(card.dataset.entry); } });
+      slot.addEventListener('pointerdown', e => {
+        const card = e.target.closest('.slot-card'); if (!card || e.button > 0) return;
+        slotDrag = { card, id: card.dataset.entry, pointerId: e.pointerId, x: e.clientX, y: e.clientY, started: false, target: null, root: false, timer: setTimeout(() => { if (slotDrag && !slotDrag.started) startSlotDrag(e.clientX, e.clientY); }, 320) };
+      });
+      slot.addEventListener('pointermove', e => {
+        const d = slotDrag; if (!d || d.pointerId !== e.pointerId) return;
+        const dx = e.clientX - d.x, dy = e.clientY - d.y;
+        if (!d.started) { if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) { clearTimeout(d.timer); slotDrag = null; return; } if (dy < -10 && Math.abs(dy) > Math.abs(dx)) startSlotDrag(e.clientX, e.clientY); else return; }
+        e.preventDefault(); moveSlotDrag(e.clientX, e.clientY);
+      });
+      const end = async e => {
+        const d = slotDrag; if (!d || d.pointerId !== e.pointerId) return; clearTimeout(d.timer); slotDrag = null;
+        if (!d.started) { if (e.type === 'pointerup') libraryCardDialog(d.id); return; }
+        const { target, root } = d; finishSlotGhost(d);
+        if (e.type !== 'pointerup' || (!target && !root)) return;
+        try { await dropEntry(d.id, target); } catch (error) { ctx.toast(error.message); }
+      };
+      slot.addEventListener('pointerup', end); slot.addEventListener('pointercancel', end);
+    }
+    function startSlotDrag(x, y) {
+      const d = slotDrag; if (!d || d.started) return; d.started = true;
+      try { d.card.setPointerCapture(d.pointerId); } catch (_) {}
+      const r = d.card.getBoundingClientRect(), ghost = d.card.cloneNode(true);
+      ghost.classList.add('slot-ghost'); ghost.style.width = r.width + 'px'; d.dx = x - r.left; d.dy = y - r.top; d.ghost = ghost;
+      document.body.appendChild(ghost); d.card.classList.add('slot-lifted'); host.querySelector('.p-stage')?.classList.add('slot-dragging');
+      if (navigator.vibrate) try { navigator.vibrate(12); } catch (_) {}
+      moveSlotDrag(x, y);
+    }
+    function moveSlotDrag(x, y) {
+      const d = slotDrag; if (!d || !d.ghost) return;
+      d.ghost.style.transform = 'translate(' + (x - d.dx) + 'px,' + (y - d.dy) + 'px) rotate(-2deg)';
+      const under = document.elementFromPoint(x, y), stage = host.querySelector('.p-stage');
+      const node = under && under.closest('.p-stage .p-node'), inSlot = under && under.closest('.p-slot');
+      const target = node && !node.classList.contains('p-drag-ghost') ? node.dataset.id : null, root = !target && !inSlot && !!under && !!stage && stage.contains(under);
+      if (target !== d.target) { host.querySelectorAll('.p-node.slot-target').forEach(el => el.classList.remove('slot-target')); if (node && target) node.classList.add('slot-target'); }
+      d.target = target; d.root = root; if (stage) stage.classList.toggle('slot-root', root);
+      d.ghost.dataset.hint = target ? '挂到「' + (getState().policies.find(n => n.id === target) || {}).title + '」下面' : root ? '作为根节点放回' : '松手取消';
+      d.ghost.classList.toggle('will-drop', !!(target || root));
+    }
+    function finishSlotGhost(d) {
+      if (d.ghost) d.ghost.remove(); d.card.classList.remove('slot-lifted');
+      const stage = host && host.querySelector('.p-stage'); if (stage) stage.classList.remove('slot-dragging', 'slot-root');
+      host && host.querySelectorAll('.p-node.slot-target').forEach(el => el.classList.remove('slot-target'));
+    }
+    async function dropEntry(entryId, targetId) {
+      const s = getState(), entry = archivedEntry(entryId); if (!entry) return;
+      const target = targetId && s.policies.find(n => n.id === targetId), branch = P.libraryBranch(s, entryId).length > 1, before = new Set(s.policies.map(n => n.id));
+      await perform({ type: 'policy_restore_library', entryId, branch, parentId: target && target.kind !== 'group' ? target.id : null, groupId: target && target.kind === 'group' ? target.id : null, keepHierarchy: branch, keepGroups: false, keepReferences: false });
+      const made = getState().policies.find(n => !before.has(n.id) && n.originId === entry.node.originId) || getState().policies.find(n => !before.has(n.id));
+      drawSlot();
+      if (made) { selectNode(made.id, false, false); requestAnimationFrame(() => centerOn(made)); }
+      ctx.toast(target ? '已挂到「' + target.title + '」下面，点亮后生效' : '已作为根节点放回树上，点亮后生效');
+    }
+    function centerOn(n) {
+      const stage = host && host.querySelector('.p-stage'), world = host && host.querySelector('.p-world'); if (!stage || !world) return;
+      const v = viewNode(n), h = dimensions(v).height; camera.scale = Math.max(camera.scale, .6);
+      camera.x = stage.clientWidth / 2 - (v.x + v.width / 2) * camera.scale; camera.y = stage.clientHeight * .4 - (v.y + h / 2) * camera.scale;
+      if (!reducedMotion()) { world.classList.add('is-anchoring'); setTimeout(() => world.classList.remove('is-anchoring'), 480); }
+      applyCamera(); drawMinimap(); saveCamera();
+    }
+    function drawLibraryOutline(body){
       if(binSizeObserver)binSizeObserver.disconnect();if(binGeometryFrame!=null){cancelAnimationFrame(binGeometryFrame);binGeometryFrame=null;}
       const s=getState(),{entries,roots,kids}=libraryForest(s);if(!entries.some(e=>e.id===librarySelected))librarySelected=null;
       const size=root=>{let n=1;(kids.get(root.id)||[]).forEach(c=>n+=size(c));return n;};
@@ -342,7 +551,7 @@
         return '<article class="p-arc-branch">'+
           '<header class="p-arc-branch-head"><span>'+esc(archiveTime(root.archivedAt))+' 归档</span>'+(total>1?'<span>整支 '+total+' 条</span>':'')+'<span class="p-arc-place">'+esc(originalPlaceText(s,root))+'</span></header>'+
           '<ul class="p-arc-tree">'+archiveItem(s,root,kids,0)+'</ul></article>';}).join('');
-      body.innerHTML='<section class="p-arc-page"><div class="p-arc-head"><div><h2>国策库</h2><span>'+entries.length+' 条归档'+(roots.length&&roots.length!==entries.length?' · '+roots.length+' 支':'')+'</span></div>'+
+      body.innerHTML='<section class="p-arc-page"><div class="lib-modes outline-switch" role="radiogroup" aria-label="显示方式"><button type="button" role="radio" data-p="lib-mode" data-mode="cards" aria-checked="false">卡片</button><button type="button" role="radio" data-p="lib-mode" data-mode="outline" aria-checked="true">归档关系</button></div><div class="p-arc-head"><div><h2>国策库</h2><span>'+entries.length+' 条归档'+(roots.length&&roots.length!==entries.length?' · '+roots.length+' 支':'')+'</span></div>'+
         (entries.length?'<label class="p-arc-search"><span class="visually-hidden">搜索国策库</span><input type="search" id="library-search" placeholder="搜索名称、规则或原因" autocomplete="off"></label>':'')+'</div>'+
         (entries.length?'<p class="p-arc-hint">点开一条查看归档原因、维持天数，并可恢复或删除。恢复默认带上整支下级并回到原位置。</p><div class="p-arc-list">'+branches+'</div><p class="p-arc-none" hidden>没有匹配的归档国策</p>':'<div class="p-arc-empty">还没有归档的国策。<br>在国策树里打开一条国策，点「归档」即可移到这里。</div>')+'</section>';
       const list=body.querySelector('.p-arc-list');
@@ -466,7 +675,7 @@
       const n=current(),ids=P.descendants(getState(),n.id),scope=archive&&n.kind==='group'?select('归档范围','scope',[['group','仅归档这个组，保留下面的国策'],['branch','归档这个组和整条分支']],'group'):'';
       const description = archive ? (n.kind === 'group' ? '' : ids.length > 1 ? '这一条和 ' + (ids.length-1) + ' 条下级将移入国策库。' : '') :
         '此国策和依赖它的下级将熄灭，卡片仍留在树上。';
-      ctx.form((archive?'归档':'熄灭')+'「'+n.title+'」',scope+(description?'<p>'+description+'</p>':'')+area('原因（选填）','reason','','rows="2" maxlength="600"'),archive?'确定归档':'确定熄灭',async d=>{await perform({type:archive?'policy_archive':'policy_fail',id:n.id,reason:d.reason,groupOnly:d.scope==='group'});ctx.closeDialog();if(archive){selected=null;multi.clear();paneOpen=false;}refresh();},'dialog');
+      ctx.form((archive?'归档':'熄灭')+'「'+n.title+'」',scope+(description?'<p>'+description+'</p>':'')+area('原因（选填）','reason','','rows="2" maxlength="600"'),archive?'确定归档':'确定熄灭',async d=>{const known=new Set(getState().policyEvents.map(e=>e.id));await perform({type:archive?'policy_archive':'policy_fail',id:n.id,reason:d.reason,groupOnly:d.scope==='group'});ctx.closeDialog();if(archive){selected=null;multi.clear();paneOpen=false;}refresh();const loss=!archive&&getState().policyEvents.find(e=>!known.has(e.id)&&['violated','reinforcement_used'].includes(e.type)&&lossValue(e)>0);if(loss)reviewForm(loss.id,true);},'dialog');
     }
     function confirmFreeze() {
       const n = current(), until = new Date(Date.now() + 86400000); until.setMinutes(until.getMinutes() - until.getTimezoneOffset());
@@ -545,6 +754,10 @@
     }
     async function actionByName(action, b) {
       const n = current(), s = getState();
+      if(action==='cultivation'){cultivationDialog();return;}
+      if(action==='slot'){slotOpen=!slotOpen;drawSlot();return;}
+      if(action==='lib-mode'){libraryMode=b.dataset.mode==='outline'?'outline':'cards';renderView();return;}
+      if(action==='lib-filter'){libraryFilter=b.dataset.filter;renderView();return;}
       if(action==='library-details'){const entry=archivedEntry(b.dataset.entry);if(entry)showArchiveDetails(entry);}
       else if(action==='bin-fit'){if(binView)binView.fit();}
       else if(action==='bin-zoom-in'||action==='bin-zoom-out'){if(binView)binView.zoom(action==='bin-zoom-in'?1.2:1/1.2);}
@@ -1195,8 +1408,8 @@
     document.addEventListener('keyup', e => { if (e.code === 'Space') { space = false; if (host) { const s = host.querySelector('.p-stage'); if (s) s.classList.remove('panning'); } } });
     window.addEventListener('resize', () => { if (host && host.isConnected && view === 'tree') { clearTimeout(resizing); resizing = setTimeout(() => { scheduleGeometry();applyCamera(); drawMinimap(); }, 150); } });
     function back(){if(!host||!host.isConnected)return false;if(selectedEdge){selectedEdge=null;draw();return true;} if (connectMode) { connectMode = ''; draw(); return true; } if (paneOpen) { paneOpen = false; drawPane(); return true; } if (view !== 'tree') { view = 'tree'; renderView(); return true; } return false; }
-    function leave(){abortDrag();selectionIntent++;if(interacting)finishInteraction();clearTimeout(interactionTimer);if(frame!=null){cancelAnimationFrame(frame);frame=null;}minimapCache=null;if(sizeObserver)sizeObserver.disconnect();if(binSizeObserver)binSizeObserver.disconnect();if(binGeometryFrame!=null){cancelAnimationFrame(binGeometryFrame);binGeometryFrame=null;}if(geometryFrame!=null){cancelAnimationFrame(geometryFrame);geometryFrame=null;}if(lightObserver)lightObserver.disconnect();selectedEdge=null;lastNodeTap=null;gesture=null;connectMode='';paneOpen=false;pointers.clear();}
-    function reset(){leave();clearTimeout(propertyTimer); clearTimeout(cameraTimer); if (frame != null) cancelAnimationFrame(frame); gesture = null; pointers.clear(); selected = null; multi.clear(); view = 'tree'; libraryDeleted=false;librarySelected=null;binCamera=null;undoStack = []; redoStack = []; camera = null; paneOpen = false; heights.clear(); fixedPositions.clear(); }
+    function leave(){if(slotDrag){clearTimeout(slotDrag.timer);finishSlotGhost(slotDrag);slotDrag=null;}if(host&&host.isConnected&&view==='tree'&&host.querySelector('.p-stage .p-node')){keptRoot=host;keptKey=pageKey();}else keptRoot=null;abortDrag();selectionIntent++;if(interacting)finishInteraction();clearTimeout(interactionTimer);if(frame!=null){cancelAnimationFrame(frame);frame=null;}minimapCache=null;if(sizeObserver)sizeObserver.disconnect();if(binSizeObserver)binSizeObserver.disconnect();if(binGeometryFrame!=null){cancelAnimationFrame(binGeometryFrame);binGeometryFrame=null;}if(geometryFrame!=null){cancelAnimationFrame(geometryFrame);geometryFrame=null;}if(lightObserver)lightObserver.disconnect();selectedEdge=null;lastNodeTap=null;gesture=null;connectMode='';paneOpen=false;pointers.clear();}
+    function reset(){leave();keptRoot=null;clearTimeout(propertyTimer); clearTimeout(cameraTimer); if (frame != null) cancelAnimationFrame(frame); gesture = null; pointers.clear(); selected = null; multi.clear(); view = 'tree'; libraryDeleted=false;librarySelected=null;binCamera=null;undoStack = []; redoStack = []; camera = null; paneOpen = false; heights.clear(); fixedPositions.clear(); }
     return { page, mount, refresh, back, reset, leave, selectNode, flush: flushProperties };
   }
   global.LianxuPolicyUI = { create };

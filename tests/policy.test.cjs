@@ -72,7 +72,7 @@ test('图片引用进入完整备份，漏图拒绝导出，损坏图片负载�
  const bad=JSON.parse(raw);bad.data.policyMediaFiles[0].data='data:image/svg+xml;base64,AA==';bad.checksum=C.checksum(bad.data);assert.throws(()=>C.importBackup(JSON.stringify(bad)),/图片/);
 });
 test('辅助信号/条件独立配置，修改预约窗口只重开辅助链',()=>{
- let s=C.initial(T),id=s.chains[0].id;s.chains[0].streak=s.chains[0].best=s.chains[0].total=6;s.chains[0].aux.streak=s.chains[0].aux.best=s.chains[0].aux.total=3;
+ let s=C.initial(T),id=s.chains[0].id;delete s.chains[0].role;s.chains[0].streak=s.chains[0].best=s.chains[0].total=6;s.chains[0].aux.streak=s.chains[0].aux.best=s.chains[0].aux.total=3;
  s=act(s,'edit_chain',{...s.chains[0],chainId:id,reservationMinutes:20,auxiliarySignal:'拍手',auxiliaryFollowMain:false,auxiliaryCondition:'坐到桌前',confirmNewCycle:true});
  assert.equal(s.chains[0].streak,6);assert.equal(s.chains[0].aux.streak,0);assert.equal(s.chains[0].cycle,1);assert.equal(s.chains[0].aux.cycle,2);
 });

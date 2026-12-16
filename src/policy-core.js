@@ -301,11 +301,11 @@
     affected.forEach(n=>archiveOne(s,n,now,batchId,reason,n.status!=='inactive'&&(n.everActivated||n.id===root.id)));s.policies=s.policies.filter(n=>!chosen.has(n.id));cleanReferences(s);entry(s,type,root,now,{reason,affected:affected.map(n=>n.id),batchId});return affected.map(n=>n.id);
   }
   function extinguish(s,ids,now,reason,type='violated',batchId=uid()){
-    const root=s.policies.find(n=>n.id===ids[0]),affected=[];
-    ids.forEach(id=>{const n=s.policies.find(n=>n.id===id);if(!n||n.kind==='group'||n.status==='inactive')return;
+    const root=s.policies.find(n=>n.id===ids[0]),affected=[];let lost=0;
+    ids.forEach(id=>{const n=s.policies.find(n=>n.id===id);if(!n||n.kind==='group'||n.status==='inactive')return;if(n.kind==='policy'&&['active','frozen'].includes(n.status))lost+=1+(n.reinforcement||0);
       if(n.kind==='policy'&&(n.everActivated||id===ids[0])){recordGroupFailure(s,n,now,batchId);n.failureCount=(n.failureCount||0)+1;}
       n.status='inactive';n.freeze=null;n.timer=null;n.updatedAt=now;settleTime(n,now);affected.push(id);
-    });if(root&&affected.length)entry(s,type,root,now,{reason,affected,batchId});return affected;
+    });if(root&&affected.length)entry(s,type,root,now,{reason,affected,batchId,lost});return affected;
   }
   function releaseGroup(s,g,now,archive,reason){
     const groupId=g.groupId||null,cluster=g.layoutClusterId||uid(),members=groupMembers(s,g.id).map(n=>n.id),batchId=uid();
@@ -533,6 +533,12 @@
       }
       case 'policy_done': n = node(s, a.id); done(s, n, now, str(a.notes || '', 600, '备注')); break;
       case 'policy_not_triggered': n = node(s, a.id); need(n.status === 'active', '请先点亮国策'); entry(s, 'not_triggered', n, now, { day: day(now), notes: str(a.notes || '', 600, '备注') }); break;
+      case 'policy_review': { const e = s.policyEvents.find(e => e.id === a.eventId); need(e && LOSS_TYPES.includes(e.type), '这条记录不能写复盘'); const text = str(a.text || '', 2000, '复盘笔记').trim(); if (text) { e.review = text; e.reviewedAt = e.reviewedAt || now; } else { delete e.review; delete e.reviewedAt; } break; }
+      case 'policy_review_hide': {
+        // Removing a review keeps its text, so it can be brought back.
+        const found = s.policyEvents.filter(e => LOSS_TYPES.includes(e.type) && (a.all === true ? e.reviewHidden : e.id === a.eventId)); need(found.length, '这条复盘记录已不存在');
+        found.forEach(e => { if (a.hidden === false) delete e.reviewHidden; else e.reviewHidden = true; }); break;
+      }
       case 'policy_fail':n=node(s,a.id);violate(s,n,now,str(a.reason||'',600,'原因'),false,true);break;
       case 'policy_archive': n=node(s,a.id);if(n.kind==='group'&&a.groupOnly===true)releaseGroup(s,n,now,true,str(a.reason||'仅归档国策组，保留成员与内部关系',600,'原因'));else violate(s,n,now,str(a.reason||'手动归档',600,'原因'),true);break;
       case 'policy_remove_inactive': {
@@ -656,5 +662,58 @@
     const active = s.policies.filter(n => n.kind === 'policy' && ['active', 'frozen'].includes(n.status)), recent = s.policyEvents.filter(e => now - e.at <= 14 * DAY), passes = new Set(recent.filter(e => ['executed', 'activated'].includes(e.type)).map(e => e.originId + ':' + e.day)).size, failures = recent.filter(e => ['violated','archived'].includes(e.type)).length;
     return { active: active.length, passive: active.filter(n => n.passive).length, strengthened: active.filter(n => n.reinforcement > 0).length, passes, failures, successRate: passes + failures ? Math.round(100 * passes / (passes + failures)) : null, frozen: active.filter(n => n.status === 'frozen').length, reviews: active.filter(n => n.status === 'frozen' && n.freeze.until <= now).length, library: s.policyLibrary.filter(e=>!e.deletedAt).length, runs: s.policyRuns.length };
   }
-  return { QUALITIES, EDIT_FIELDS, imageDefaults, imageFrame, cardWidth, cardMinHeight, maintenance, maintenanceRecords, refreshRuntime, groupOwner, groupMembers, libraryBranch, originalPlacement, peers, parentIds, parentChoices, layoutParentChoices, extraParentChoices, ensure, validate, apply, make, node, children, descendants, assertParent, editable, editorSnapshot, getColor, visible, layout, isTopGroup, groupHealth, insights, mediaIds, onEvent, day, uid, clone, activationAllowed, dropCheck, dropPreview };
+  // 2.11 cultivation. 修为 is the strength of the tree as it stands now: every
+  // lit policy counts 1 and every reinforcement level 1 more, so it falls when
+  // policies go out. 历练 is what a loss is worth once it has been reviewed:
+  // writing a review note on the loss claims the points that were lost.
+  const REALMS = ['凡人', '练气', '筑基', '金丹', '元婴', '化神', '炼虚', '合体', '大乘', '渡劫'];
+  const STAGES = ['初期', '中期', '后期', '巅峰'];
+  const DAN = ['未入段', '初段', '二段', '三段', '四段', '五段', '六段', '七段', '八段', '九段'];
+  const TRIALS = ['温室花朵', '初出茅庐', '历经风雨', '身经百战', '千锤百炼', '处变不惊', '举重若轻', '独当一面', '宠辱不惊', '返璞归真'];
+  const LOSS_TYPES = ['violated', 'reinforcement_used'];
+  function lossOf(e) { return e.type === 'reinforcement_used' ? Math.max(0, (e.from || 0) - (e.to || 0)) : Number.isFinite(e.lost) ? e.lost : (e.affected || []).length || 1; }
+  // Permanently deleted policies keep their old events in the ledger, but those
+  // no longer belong to anything the user has, so nothing shown may read them.
+  function ownedPolicies(s) {
+    const ids = new Set();
+    s.policies.concat(s.policyLibrary.filter(e => !e.deletedAt).map(e => e.node)).forEach(n => { ids.add(n.id); if (n.originId) ids.add(n.originId); });
+    return e => ids.has(e.originId) || ids.has(e.nodeId);
+  }
+  // Every day a policy stays lit is worth 0.01: to 修为 while it is still lit
+  // (this round), and to 历练 for good (all rounds, archived ones included).
+  // Points are whole hundredths, so sums never drift.
+  function litDays(s, now = Date.now()) {
+    const lit = s.policies.filter(n => n.kind === 'policy' && ['active', 'frozen'].includes(n.status));
+    const round = lit.reduce((t, n) => t + maintenance(n, now).current, 0);
+    const ever = s.policies.filter(n => n.kind === 'policy').reduce((t, n) => t + maintenance(n, now).total, 0)
+      + s.policyLibrary.filter(e => !e.deletedAt && e.node.kind === 'policy').reduce((t, e) => t + maintenance(e.node, e.archivedAt).total, 0);
+    return { lit, round, ever, daily: lit.filter(n => n.status === 'active').length };
+  }
+  function cultivation(s, now = Date.now()) {
+    const { lit, round, ever, daily } = litDays(s, now), owned = ownedPolicies(s);
+    const points = lit.reduce((t, n) => t + 1 + (n.reinforcement || 0), 0) * 100 + round;
+    const realm = points <= 0 ? 0 : Math.min(REALMS.length - 1, Math.ceil(points / 1000));
+    const here = points <= 0 ? 0 : Math.min(1000, points - (realm - 1) * 1000);
+    const stage = points <= 0 ? '' : here >= 1000 ? STAGES[3] : STAGES[Math.max(0, Math.min(2, Math.floor((here - 100) / 300)))];
+    const all = s.policyEvents.filter(e => LOSS_TYPES.includes(e.type) && lossOf(e) > 0);
+    const losses = all.filter(e => !e.reviewHidden && (e.review || owned(e))).map(e => ({ id: e.id, at: e.at, title: e.title, type: e.type, lost: lossOf(e), review: e.review || '', reviewedAt: e.reviewedAt || null }));
+    const trial = losses.reduce((t, l) => t + (l.review ? l.lost : 0), 0) * 100 + ever, rank = Math.min(TRIALS.length - 1, Math.floor(trial / 1000));
+    return { value: points / 100, lit: lit.length, daily, days: round, realm, realmName: REALMS[realm], stage, label: REALMS[realm] + stage, dan: DAN[realm], current: here / 100, progress: here / 1000,
+      trial: trial / 100, trialDays: ever, trialRank: rank, trialName: TRIALS[rank], trialCurrent: trial >= TRIALS.length * 1000 ? 10 : (trial % 1000) / 100, losses, pending: losses.filter(l => !l.review), hidden: all.filter(e => e.reviewHidden && (e.review || owned(e))).length };
+  }
+  // What was changed on the tree and when, for the records calendar. Edits are
+  // read from the saved versions; several edits on one day count as one.
+  const CHANGE_NAMES = { activated: '点亮', reinforced: '强化', violated: '熄灭', reinforcement_used: '消耗强化', archived: '归档', restored: '恢复', frozen: '暂停', reviewed: '复验' };
+  function policyChanges(s) {
+    const owned = ownedPolicies(s), seen = new Set(), list = [];
+    const push = (at, type, name, title, origin) => { const key = day(at) + '|' + type + '|' + origin; if (seen.has(key)) return; seen.add(key); list.push({ at, type, name, title, origin }); };
+    s.policyEvents.forEach(e => { if (CHANGE_NAMES[e.type] && owned(e)) push(e.at, e.type, CHANGE_NAMES[e.type], e.title, e.originId || e.nodeId); });
+    s.policies.concat(s.policyLibrary.filter(e => !e.deletedAt).map(e => e.node)).filter(n => n.kind !== 'note').forEach(n => {
+      const origin = n.originId || n.id, restored = at => seen.has(day(at) + '|restored|' + origin);
+      if (Number.isFinite(n.createdAt) && !restored(n.createdAt)) push(n.createdAt, 'created', '新建', n.title, origin);
+      (n.versions || []).forEach(v => { if (Number.isFinite(v.at) && !restored(v.at) && !seen.has(day(v.at) + '|created|' + origin)) push(v.at, 'edited', '修改', n.title, origin); });
+    });
+    return list.sort((a, b) => a.at - b.at);
+  }
+  return { REALMS, STAGES, DAN, TRIALS, cultivation, ownedPolicies, policyChanges, QUALITIES, EDIT_FIELDS, imageDefaults, imageFrame, cardWidth, cardMinHeight, maintenance, maintenanceRecords, refreshRuntime, groupOwner, groupMembers, libraryBranch, originalPlacement, peers, parentIds, parentChoices, layoutParentChoices, extraParentChoices, ensure, validate, apply, make, node, children, descendants, assertParent, editable, editorSnapshot, getColor, visible, layout, isTopGroup, groupHealth, insights, mediaIds, onEvent, day, uid, clone, activationAllowed, dropCheck, dropPreview };
 });

@@ -110,10 +110,35 @@
   }
   function inputKind(state, input) { return input.kind === '__new__' ? newCategory(state, input.newKindName).id : input.kind; }
   function sortedChains(state, includeArchived = false) {
-    return state.chains.filter(c => includeArchived || !c.archived).slice().sort((a, b) => {
+    return state.chains.filter(c => !isReservation(c) && (includeArchived || !c.archived)).slice().sort((a, b) => {
       if (state.settings.eliteFirst !== false && (a.tier === 'elite') !== (b.tier === 'elite')) return a.tier === 'elite' ? -1 : 1;
       return Number(!!b.pinned) - Number(!!a.pinned) || a.createdAt - b.createdAt;
     });
+  }
+  // 2.11: a chain row is either a focus chain (role 'focus', or no role on
+  // rows from older versions) or a standalone reservation chain. Reservation
+  // chains keep their count in .aux and their precedents with scope
+  // 'reservation', the same shape older rows use, so sync needs no change.
+  function isReservation(c) { return !!c && c.role === 'reservation'; }
+  function legacyReservation(c) { return !!c && !isReservation(c) && !c.auxRetired && !!c.aux && (c.aux.total > 0 || c.aux.cycle > 1 || c.aux.best > 0 || (c.rules || []).some(r => r.scope === 'reservation' && !r.archived)); }
+  function reservationChains(state, includeArchived = false) {
+    const own = state.chains.filter(c => isReservation(c) && (includeArchived || !c.archived));
+    const legacy = state.chains.filter(c => legacyReservation(c) && (includeArchived || !c.archived));
+    return own.concat(legacy).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || Number(isReservation(b)) - Number(isReservation(a)) || a.createdAt - b.createdAt);
+  }
+  function reservationName(c) { return isReservation(c) ? c.name : c.name + ' · 预约'; }
+  const CHAIN_LEVELS = [['新芽', 0], ['成长', 10], ['坚韧', 30], ['卓越', 100], ['传奇', 300], ['不朽', 1000]];
+  function ladder(value, steps) {
+    let i = 0; while (i + 1 < steps.length && value >= steps[i + 1][1]) i++;
+    const next = steps[i + 1] || null, from = steps[i][1];
+    return { index: i, level: i + 1, name: steps[i][0], value, from, next: next ? next[1] : null, nextName: next ? next[0] : '', progress: next ? Math.min(1, (value - from) / (next[1] - from)) : 1, max: !next };
+  }
+  function chainHours(state, c) { return state.events.reduce((n, e) => e.chainId === c.id && e.type === 'focus_success' ? n + creditedMs(e) : n, 0) / (60 * MINUTE); }
+  // Focus chains rise with the hours they hold; reservation chains with the
+  // number of times a reservation was kept. Both are derived, never stored.
+  function chainLevel(state, c, reservation = isReservation(c)) {
+    if (reservation) return Object.assign(ladder(c.aux ? c.aux.total : 0, CHAIN_LEVELS), { unit: '次' });
+    return Object.assign(ladder(chainHours(state, c), CHAIN_LEVELS), { unit: 'h' });
   }
   function makeChain(input, now, state) {
     const c = Object.assign({ id: uid(), name: text(input.name, 40, '链条名称'), tier: input.tier || 'ordinary', kind: input.kind || 'study',
@@ -123,6 +148,9 @@
       auxiliarySignal: text(input.auxiliarySignal || '点击预约按钮', 120, '预约信号'), auxiliaryCondition: text(input.auxiliaryFollowMain !== false ? input.trigger || '写下本次目标，戴上耳机' : input.auxiliaryCondition, 300, '预约完成条件'), auxiliaryFollowMain: input.auxiliaryFollowMain !== false,
       secondarySignal: '', secondaryMinutes: 0, durationless: !!input.durationless, minimumMinutes: number(input.minimumMinutes || 0, 0, 1440, '最低投入'), requireEarlyRule: !!input.requireEarlyRule,
       baseChainId: input.baseChainId || null, successorId: null, aux: counter(), rules: [], createdAt: now, archived: false }, counter());
+    c.role = input.role === 'reservation' ? 'reservation' : 'focus';
+    c.icon = typeof input.icon === 'string' ? input.icon.slice(0, 40) : '';
+    if (c.role === 'reservation') { if (state && !hasCategory(state, c.kind)) c.kind = categories(state)[0].id; c.tier = 'ordinary'; c.baseChainId = null; c.auxiliaryFollowMain = true; return c; }
     need(TIERS[c.tier] && (state ? hasCategory(state, c.kind) : KINDS[c.kind]), '链条类型或任务分类无效');
     c.rules.push({ id: uid(), scope: 'focus', behavior: '必要的饮水或如厕', condition: '仅限必要的生理需要，回来后继续任务；暂停期间不计入实际投入', pause: true, cycle: 1, createdAt: now });
     return c;
@@ -253,7 +281,7 @@
   }
   function advanceGroup(state,now){
     const r=state.groupRun,done=new Set(r.completedKeys);if(done.size===r.queue.length){
-      const group=nodeOf(state,r.rootId);increment(group);event(state,'group_complete',null,now,{groupId:group.id,groupName:group.name,groupRunId:r.id,sequence:group.streak,cycle:group.cycle,units:r.queue.length,autoArchived:!!group.oneTime,elapsedMs:state.events.filter(e=>e.groupRunId===r.id).reduce((n,e)=>n+creditedMs(e),0)});
+      const group=nodeOf(state,r.rootId);increment(group);event(state,'group_complete',null,now,{groupId:group.id,groupName:group.name,groupRunId:r.id,sequence:group.streak,cycle:group.cycle,units:r.queue.length,startedAt:state.session&&Number.isFinite(state.session.startedAt)?state.session.startedAt:now,autoArchived:!!group.oneTime,elapsedMs:state.events.filter(e=>e.groupRunId===r.id).reduce((n,e)=>n+creditedMs(e),0)});
       state.groupProgress=state.groupProgress.filter(p=>p.rootId!==r.rootId);state.groupRun=null;
       if(group.oneTime)archiveNodeBranch(state,group.id);
       P.onEvent(state,'group_cycle_completed',group.id,now);return;
@@ -272,26 +300,30 @@
     need((parentId == null ? 0 : depthOf(state, parentId)) + relativeDepth <= 8, '任务层级最多8层');
     if (n.parentId !== parentId) { n.parentId = parentId; n.order = children(state, parentId, true).reduce((v, x) => Math.max(v, x.order + 1), 0); }
   }
-  function chainLocked(state, id) { const depends = source => { let c = state.chains.find(c => c.id === source), seen = new Set(); while (c && !seen.has(c.id)) { if (c.id === id) return true; seen.add(c.id); c = state.chains.find(x => x.id === c.baseChainId); } return false; }; return (state.session && depends(state.session.chainId)) || (state.groupRun && state.groupRun.queue.slice(state.groupRun.index).some(q => depends(q.chainId))); }
+  function chainLocked(state, id) { const depends = source => { let c = state.chains.find(c => c.id === source), seen = new Set(); while (c && !seen.has(c.id)) { if (c.id === id) return true; seen.add(c.id); c = state.chains.find(x => x.id === c.baseChainId); } return false; }; return (state.session && (depends(state.session.chainId) || state.session.reservationChainId === id)) || (state.groupRun && state.groupRun.queue.slice(state.groupRun.index).some(q => depends(q.chainId))); }
   function prepare(state, input, now) {
     need(!state.session && !state.groupReservation, '请先结束当前任务或预约'); const chain = chainOf(state, input.chainId); let step = null;
     if (state.groupRun) { need(!state.groupRun.pendingStep && (!state.groupRun.deadline || now <= state.groupRun.deadline), '任务群时限已到，请先判定或延长'); need(input.groupRunId === state.groupRun.id, '请从当前任务群继续，或先结束排程'); step = state.groupRun.queue[state.groupRun.index]; need(step.chainId === chain.id, '请按当前单元顺序执行'); }
     const goalMinutes = number(step ? step.goalMinutes : input.goalMinutes || chain.goalMinutes, 1, 1440, '目标分钟');
     const kind = step ? step.kind : input.kind || chain.kind; need(hasCategory(state, kind), '任务分类无效');
     const lineage = chainLineage(state, chain, true), startTrigger = lineage.at(-1).trigger;
-    const reservationMinutes = number(input.reservationMinutes == null ? chain.reservationMinutes : input.reservationMinutes, 1, 1440, '预约分钟');
+    const booking = input.reservationChainId && input.reservationChainId !== chain.id ? chainOf(state, input.reservationChainId) : chain;
+    need(!isReservation(chain), '请选择一条专注链开始专注');
+    need(booking === chain || isReservation(booking), '预约链无效');
+    const reservationMinutes = number(input.reservationMinutes == null ? booking.reservationMinutes : input.reservationMinutes, 1, 1440, '预约分钟');
     return { id: uid(), chainId: chain.id, task: text(input.task || (step ? step.task : chain.defaultTask) || chain.name, 160, '本次任务'),
       startTrigger, inheritedTriggers: lineage.slice(1).map(owner => ({ chain: owner.name, trigger: owner.trigger })),
       kind, goalMinutes, durationless: chain.durationless, minimumMinutes: chain.minimumMinutes, phase: 'reserved', reservedAt: now, reservationMinutes, deadline: now + reservationMinutes * MINUTE,
-      auxiliarySignal: chain.auxiliarySignal, auxiliaryCondition: chain.auxiliaryFollowMain ? startTrigger : chain.auxiliaryCondition,
+      reservationChainId: booking.id, auxiliarySignal: booking.auxiliarySignal, auxiliaryCondition: booking !== chain || chain.auxiliaryFollowMain ? startTrigger : chain.auxiliaryCondition,
       elapsedMs: 0, segmentStartedAt: null, startedAt: null, groupRunId: state.groupRun ? state.groupRun.id : null,
       nodeId: step ? step.nodeId : null, groupPath: step ? step.path : [] };
   }
+  function bookingOf(state, s) { return chainOf(state, s.reservationChainId || s.chainId); }
   function startReserved(state, now, allowOverdue) {
-    const s = state.session; need(s && s.phase === 'reserved', '没有等待启动的预约'); const c = chainOf(state, s.chainId);
+    const s = state.session; need(s && s.phase === 'reserved', '没有等待启动的预约'); const c = bookingOf(state, s);
     need(!overdue(s, now) || allowOverdue, '预约已逾期，请先判定'); increment(c.aux);
-    event(state, 'reservation_success', c, now, { sequence: c.aux.streak, auxCycle: c.aux.cycle, task: s.task, byException: !!allowOverdue });
-    s.phase = 'running'; s.startedAt = now; s.segmentStartedAt = now;
+    event(state, 'reservation_success', c, now, { sequence: c.aux.streak, auxCycle: c.aux.cycle, task: s.task, byException: !!allowOverdue, focusChainId: s.chainId });
+    s.phase = 'running'; s.startedAt = now; s.segmentStartedAt = now; s.reservedVia = c.id;
   }
   function finish(state, success, action, now) {
     const s = state.session; need(s && s.phase !== 'reserved', '当前没有主任务'); const c = chainOf(state, s.chainId);
@@ -301,6 +333,7 @@
       const rule = effectiveRules(state, c).find(r => r.id === action.ruleId && r.actionType === 'early'); need(rule, '提前完成需要选择有效的提前完成判例'); rule.usageCount++; event(state, 'rule_used', c, now, { ruleId: rule.id, behavior: rule.behavior, scope: 'focus', actionType: 'early', task: s.task });
     }
     const extra = { task: s.task, kind: s.kind, kindName: categoryName(state, s.kind), elapsedMs: ms, minutes: ms / MINUTE, goalMinutes: s.goalMinutes, durationless: !!s.durationless, minimumMinutes: s.minimumMinutes || 0, startedAt: s.startedAt, groupRunId: s.groupRunId, groupId:state.groupRun?state.groupRun.rootId:null,groupName:state.groupRun?state.groupRun.name:'',stepKey:state.groupRun?state.groupRun.queue[state.groupRun.index].key:null,nodeId: s.nodeId, groupPath: s.groupPath, note: String(action.note || '').slice(0, 600) };
+    if (s.reservedVia) { extra.reservationChainId = s.reservedVia; extra.reservedAt = s.reservedAt; }
     if (success) { increment(c); extra.sequence = c.streak; event(state, 'focus_success', c, now, extra); }
     else { extra.reason = optionalText(action.reason, 300, '失败原因'); extra.previousStreak = c.streak; event(state, 'focus_failed', c, now, extra); c.streak = 0; c.cycle++; }
     if (success && state.groupRun && state.groupRun.id === s.groupRunId) {
@@ -334,20 +367,25 @@
         break;
       }
       case 'edit_chain': {
-        c = chainOf(state, action.chainId); need(!chainLocked(state, c.id), '执行中或排程中的链不能修改'); const next = makeChain(Object.assign({}, action, { kind: inputKind(state, action) }), now, state);
+        c = chainOf(state, action.chainId); need(!chainLocked(state, c.id), '执行中或排程中的链不能修改'); const next = makeChain(Object.assign({}, isReservation(c) ? { kind: c.kind, goalMinutes: c.goalMinutes, trigger: c.trigger } : {}, action, { kind: isReservation(c) ? c.kind : inputKind(state, action), role: isReservation(c) ? 'reservation' : 'focus' }), now, state);
+        if (isReservation(c)) {
+          const changed = next.reservationMinutes !== c.reservationMinutes || next.auxiliarySignal !== c.auxiliarySignal;
+          if (changed) { need(action.confirmNewCycle, '修改承诺将开启对应主链或辅助链的新轮，请确认'); event(state, 'contract_changed', c, now, { previousStreak: c.aux.streak, scope: 'reservation' }); c.aux.streak = 0; c.aux.cycle++; }
+          ['name', 'reservationMinutes', 'auxiliarySignal', 'description', 'color', 'icon'].forEach(key => c[key] = next[key]); break;
+        }
         const mainChange = ['goalMinutes', 'trigger', 'durationless', 'minimumMinutes', 'requireEarlyRule', 'baseChainId'].some(key => next[key] !== c[key]);
-        const auxChange = ['reservationMinutes', 'auxiliarySignal', 'auxiliaryFollowMain'].some(key => next[key] !== c[key]) ||
-          reservationCondition(state, {...next, id: c.id}) !== reservationCondition(state, c);
+        const auxChange = c.role !== 'focus' && (['reservationMinutes', 'auxiliarySignal', 'auxiliaryFollowMain'].some(key => next[key] !== c[key]) ||
+          reservationCondition(state, {...next, id: c.id}) !== reservationCondition(state, c));
         if (mainChange || auxChange) { need(action.confirmNewCycle, '修改承诺将开启对应主链或辅助链的新轮，请确认'); event(state, 'contract_changed', c, now, { previousStreak: c.streak, scope: mainChange && auxChange ? 'both' : mainChange ? 'focus' : 'reservation' }); if (mainChange) { c.streak = 0; c.cycle++; } if (auxChange) { c.aux.streak = 0; c.aux.cycle++; } }
         if (next.tier === 'elite' && c.tier !== 'elite') appointElite(state, c, now);
-        ['name', 'tier', 'kind', 'goalMinutes', 'reservationMinutes', 'trigger', 'defaultTask', 'description', 'color', 'auxiliarySignal', 'auxiliaryCondition', 'auxiliaryFollowMain', 'durationless', 'minimumMinutes', 'requireEarlyRule', 'baseChainId'].forEach(key => c[key] = next[key]); break;
+        ['name', 'tier', 'kind', 'goalMinutes', 'reservationMinutes', 'trigger', 'defaultTask', 'description', 'color', 'auxiliarySignal', 'auxiliaryCondition', 'auxiliaryFollowMain', 'durationless', 'minimumMinutes', 'requireEarlyRule', 'baseChainId'].forEach(key => c[key] = next[key]); if (action.icon != null) c.icon = next.icon; break;
       }
       case 'archive_chain': c = chainOf(state, action.chainId); need(!chainLocked(state, c.id), '执行中或排程中的链不能归档'); c.archived = true; event(state, 'chain_archived', c, now); break;
       case 'restore_chain': c = state.chains.find(c => c.id === action.chainId); need(c, '链条不存在'); c.archived = false; event(state, 'chain_restored', c, now); break;
       case 'promote': {
         c = chainOf(state, action.chainId);
         need(!chainLocked(state, c.id), '请在当前任务和排程结束后继任');
-        need(c.tier !== 'elite', '已经是精锐链');
+        need(c.tier !== 'elite', '已经是精锐链'); need(!isReservation(c), '预约链没有精锐等级');
         appointElite(state, c, now);
         event(state, 'promoted', c, now);
         break;
@@ -377,9 +415,9 @@
         break;
       }
       case 'judge_reservation': {
-        need(s && s.phase === 'reserved', '当前没有预约'); c = chainOf(state, s.chainId);
+        need(s && s.phase === 'reserved', '当前没有预约'); c = bookingOf(state, s);
         if (action.allow) { need(overdue(s, now), '预约未逾期，可以直接开始'); const r = action.ruleId ? currentRules(c, 'reservation').find(r => r.id === action.ruleId) : addRule(state, c, Object.assign({}, action, { scope: 'reservation' }), now); need(r, '请选择有效的辅助链判例'); r.usageCount++; event(state, 'rule_used', c, now, { ruleId: r.id, behavior: r.behavior, scope: 'reservation', task: s.task }); startReserved(state, now, true); }
-        else { event(state, 'reservation_failed', c, now, { task: s.task, previousStreak: c.aux.streak, reason: optionalText(action.reason, 300, '失约原因') }); c.aux.streak = 0; c.aux.cycle++; state.session = null; } break;
+        else { event(state, 'reservation_failed', c, now, { task: s.task, focusChainId: s.chainId, previousStreak: c.aux.streak, reason: optionalText(action.reason, 300, '失约原因') }); c.aux.streak = 0; c.aux.cycle++; state.session = null; } break;
       }
       case 'pause': {
         need(s && s.phase === 'running', '当前没有可暂停的任务'); c = chainOf(state, s.chainId);
@@ -549,7 +587,7 @@
         const e = state.events.find(e => e.id === action.recordId); need(e, '记录已不存在');
         if (action.task != null) e.task = text(action.task, 160, '任务名称');
         if (action.kind != null) { need(hasCategory(state, action.kind), '任务分类无效'); e.kind = action.kind; e.kindName = categoryName(state, e.kind); }
-        if (action.at != null) { const at = Number(action.at); need(Number.isFinite(at) && at >= 0 && at <= 8640000000000000, '记录时间无效'); e.at = at; }
+        if (action.at != null) { const at = Number(action.at); need(Number.isFinite(at) && at >= 0 && at <= 8640000000000000, '记录时间无效'); if (Number.isFinite(e.startedAt)) e.startedAt += at - e.at; e.at = at; }
         if (action.elapsedMs != null) { const ms = Number(action.elapsedMs); need(e.elapsedMs != null && Number.isFinite(ms) && ms >= 0 && ms <= 1e12, '累计时间无效'); e.elapsedMs = Math.round(ms); if (e.minutes != null) e.minutes = e.elapsedMs / MINUTE; }
         if (action.note != null) e.note = optionalText(action.note, 600, '备注');
         if (action.annotation != null) e.annotation = optionalText(action.annotation, 12000, '笔记');
@@ -572,6 +610,8 @@
         if (action.eliteFirst != null) state.settings.eliteFirst = !!action.eliteFirst;
         if (action.chainView != null) { need(['list', 'grid'].includes(action.chainView), '预览模式无效'); state.settings.chainView = action.chainView; }
         if (action.groupCardView != null) { need(['list', 'grid'].includes(action.groupCardView), '任务群预览模式无效'); state.settings.groupCardView = action.groupCardView; }
+        if (action.levelStyle != null) { need(['realm', 'dan'].includes(action.levelStyle), '等级风格无效'); state.settings.levelStyle = action.levelStyle; }
+        if (action.lastReservationChainId != null) { need(typeof action.lastReservationChainId === 'string' && action.lastReservationChainId.length <= 100, '预约链编号无效'); if (action.lastReservationChainId) chainOf(state, action.lastReservationChainId); state.settings.lastReservationChainId = action.lastReservationChainId; }
         if (action.lastChainId != null) { need(typeof action.lastChainId === 'string' && action.lastChainId.length <= 100, '最近链条编号无效'); if (action.lastChainId) chainOf(state, action.lastChainId); state.settings.lastChainId = action.lastChainId; }
         break;
       }
@@ -614,11 +654,19 @@
     return buckets.sort((a,b)=>b.at-a.at);
   }
   function stats(state, filter = {}) { const records = queryEvents(state, Object.assign({}, filter, { type: 'success' })); return { units: records.length, elapsedMs: records.reduce((n, e) => n + creditedMs(e), 0) }; }
+  // A session belongs to the day its timer was started, so one that runs past
+  // midnight still counts for the evening it began. Everything else uses the
+  // moment it happened. Older group completions borrow their last step's start.
+  function recordDayAt(e, events = null) {
+    let start = ['focus_success', 'focus_failed', 'group_complete'].includes(e.type) ? e.startedAt : null;
+    if (!Number.isFinite(start) && e.type === 'group_complete' && e.groupRunId && events) start = (events.find(x => x.type === 'focus_success' && x.groupRunId === e.groupRunId && x.at === e.at) || {}).startedAt;
+    return Number.isFinite(start) && start <= e.at ? start : e.at;
+  }
   function homeStats(state, now = Date.now()) {
     const day = new Date(now); day.setHours(0, 0, 0, 0);
-    const today = queryEvents(state, { type: 'focus' }).filter(e => e.at >= day.getTime() && e.at <= now);
+    const today = queryEvents(state, { type: 'focus' }).filter(e => { const at = recordDayAt(e); return at >= day.getTime() && at <= now; });
     return { todayMs: today.reduce((n, e) => n + creditedMs(e), 0), todayUnits: today.filter(e => e.type === 'focus_success').length,
-      totalMs: stats(state).elapsedMs, longest: Math.max(0, ...state.chains.filter(c => !c.archived).map(c => c.streak)) };
+      totalMs: stats(state).elapsedMs, longest: Math.max(0, ...state.chains.filter(c => !c.archived && !isReservation(c)).map(c => c.streak)) };
   }
   function checksum(value) { let hash = 2166136261; const input = JSON.stringify(value); for (let i = 0; i < input.length; i++) { hash ^= input.charCodeAt(i); hash = Math.imul(hash, 16777619); } return (hash >>> 0).toString(16).padStart(8, '0'); }
   function exportBackup(state, now = Date.now(), files = []) {
@@ -714,5 +762,5 @@
     files.forEach(f => { const meta = restored.policyMedia.find(m => m.id === f.id); need(meta && f.mime === meta.mime && f.width === meta.width && f.height === meta.height && typeof f.data === 'string' && /^data:image\/(png|jpeg|webp|gif);base64,/.test(f.data) && f.data.length <= 9 * 1024 * 1024, '图片备份内容损坏'); });
     return restored;
   }
-  return { MINUTE, EARLY_MINUTES, RESERVATION_GRACE_MINUTES, GOALS, KINDS, KIND_TASKS, TIERS, COLORS, PALETTES, JOURNAL_TYPES, timeDisplay, formatDuration, categories, categoryName, sortedChains, initial, apply, elapsed, requiredMs, canComplete, earliestAt, reservationDeadline, reservationOverdue, reservationInGrace, overdue, currentRules, archivedRules, chainLineage, launchTrigger, reservationCondition, effectiveRules, children, descendants, depthOf, nodePath, flatten, queryEvents, recordBuckets,creditedMs,stats, homeStats, exportBackup, importBackup, validateState, checksum, migrateV1 };
+  return { MINUTE, EARLY_MINUTES, RESERVATION_GRACE_MINUTES, GOALS, KINDS, KIND_TASKS, TIERS, COLORS, PALETTES, JOURNAL_TYPES, timeDisplay, formatDuration, categories, categoryName, sortedChains, recordDayAt, isReservation, legacyReservation, reservationChains, reservationName, chainLevel, chainHours, CHAIN_LEVELS, initial, apply, elapsed, requiredMs, canComplete, earliestAt, reservationDeadline, reservationOverdue, reservationInGrace, overdue, currentRules, archivedRules, chainLineage, launchTrigger, reservationCondition, effectiveRules, children, descendants, depthOf, nodePath, flatten, queryEvents, recordBuckets,creditedMs,stats, homeStats, exportBackup, importBackup, validateState, checksum, migrateV1 };
 });
