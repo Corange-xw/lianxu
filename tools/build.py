@@ -43,6 +43,7 @@ def assets():
     html = html.replace('<link rel="stylesheet" href="policy-220.css">', '<style>' + (ROOT / 'src/policy-220.css').read_text(encoding='utf-8') + '</style>')
     html = html.replace('<link rel="stylesheet" href="sync.css">', '<style>' + (ROOT / 'src/sync.css').read_text(encoding='utf-8') + '</style>')
     html = html.replace('<link rel="stylesheet" href="workflow.css">', '<style>' + (ROOT / 'src/workflow.css').read_text(encoding='utf-8') + '</style>')
+    html = html.replace('<link rel="stylesheet" href="v211.css">', '<style>' + (ROOT / 'src/v211.css').read_text(encoding='utf-8') + '</style>')
     html = html.replace('<link rel="manifest" href="manifest.webmanifest">', '')
     for name in ['legacy-core.js', 'policy-core.js', 'storage.js', 'core.js', 'importer.js', 'policy-geometry.js', 'vendor/fflate.min.js', 'policy-assets.js', 'policy-icons.js', 'policy-ui.js', 'sync-core.js', 'sync-ui.js', 'group-flow.js', 'choice-picker.js', 'app.js']:
         html = html.replace('<script src="' + name + '"></script>', '<script>\n' + (ROOT / 'src' / name).read_text(encoding='utf-8').replace('</script', '<\\/script') + '\n</script>')
