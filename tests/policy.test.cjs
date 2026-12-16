@@ -116,3 +116,9 @@ test('损坏国策数据、无效颜色和图片引用不能覆盖原对象',()=
  let a=add(C.initial(T)),s=a.s,raw=JSON.stringify(s);assert.throws(()=>act(s,'policy_edit',{id:a.id,patch:{color:'url(x)'}}),/颜色/);assert.equal(JSON.stringify(s),raw);
  const bad=JSON.parse(raw);bad.policies[0].imageIds=['lost'];assert.throws(()=>C.validateState(bad),/图片/);const bad2=JSON.parse(raw);bad2.policies=false;assert.throws(()=>C.validateState(bad2),/国策数据/);
 });
+
+test('补充信息读成一段文字，旧的标题加内容逐行并入，原数据在编辑前不变',()=>{
+ const n=P.make({title:'x',notes:'自己写的',customFields:[{name:'场景',value:'回家'},{name:'',value:'没有标题'},{name:'只有标题',value:''}]});
+ assert.equal(P.infoText(n),'自己写的\n场景：回家\n没有标题\n只有标题');assert.equal(n.customFields.length,3);
+ assert.equal(P.infoText(P.make({title:'y'})),'');
+});

@@ -716,5 +716,8 @@
     });
     return list.sort((a, b) => a.at - b.at);
   }
-  return { REALMS, STAGES, DAN, TRIALS, cultivation, ownedPolicies, policyChanges, QUALITIES, EDIT_FIELDS, imageDefaults, imageFrame, cardWidth, cardMinHeight, maintenance, maintenanceRecords, refreshRuntime, groupOwner, groupMembers, libraryBranch, originalPlacement, peers, parentIds, parentChoices, layoutParentChoices, extraParentChoices, ensure, validate, apply, make, node, children, descendants, assertParent, editable, editorSnapshot, getColor, visible, layout, isTopGroup, groupHealth, insights, mediaIds, onEvent, day, uid, clone, activationAllowed, dropCheck, dropPreview };
+  // 补充信息 is one free text. Titled fields from before 2.15 are read as lines
+  // of it and become part of the text the next time it is edited.
+  function infoText(n) { return [n.notes].concat(n.customFields.map(f => f.name && f.value ? f.name + T('：') + f.value : f.name || f.value)).filter(Boolean).join('\n'); }
+  return { infoText, REALMS, STAGES, DAN, TRIALS, cultivation, ownedPolicies, policyChanges, QUALITIES, EDIT_FIELDS, imageDefaults, imageFrame, cardWidth, cardMinHeight, maintenance, maintenanceRecords, refreshRuntime, groupOwner, groupMembers, libraryBranch, originalPlacement, peers, parentIds, parentChoices, layoutParentChoices, extraParentChoices, ensure, validate, apply, make, node, children, descendants, assertParent, editable, editorSnapshot, getColor, visible, layout, isTopGroup, groupHealth, insights, mediaIds, onEvent, day, uid, clone, activationAllowed, dropCheck, dropPreview };
 });
