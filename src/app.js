@@ -621,7 +621,7 @@
     const interaction = settingsFold('interaction',T('操作偏好'),interactionSettings());
     const categories = settingsFold('categories',T.as('任务分类', 'Task categories'), '<div class="settings-buttons">' + button(T('添加分类'),'create-category','','small','plus') + '</div>' + categoryRows());
     const history = settingsFold('history',T('记录整理'),button(T('清空任务历史'),'clear-task-history','','small danger'));
-    return T`<section class="settings-page settings-simple"><div class="page-head"><h1>设置</h1></div>${syncUI ? syncUI.section() : ''}${backup}${appearance}<div class="settings-section settings-compact settings-management">${interaction}${categories}${history}</div><p class="settings-version">链序 <span id="app-version">2.15.0</span></p></section>`;
+    return T`<section class="settings-page settings-simple"><div class="page-head"><h1>设置</h1></div>${syncUI ? syncUI.section() : ''}${backup}${appearance}<div class="settings-section settings-compact settings-management">${interaction}${categories}${history}</div><p class="settings-version">链序 <span id="app-version">2.15.1</span></p></section>`;
   }
   function render() {
     renderedDay = new Date().toDateString(); setTheme(); document.body.dataset.sessionActive = String(!!state.session);
